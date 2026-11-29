@@ -36,7 +36,7 @@ XCODE_PROJECT = ROOT / 'TheAll.xcodeproj/project.pbxproj'
 # Every vX.Y.Z / TheAll-X.Y.Z / TheAll X.Y.Z in these files must be the current version unless kept.
 TEXT_FILES = ['README.md', 'README.zh-CN.md', 'docs/windows.md', 'docs/third-party-components.md',
               'Resources/ThirdPartyLicenses/README.md',
-              'landing-page/index.html', 'landing-page/assets/social-card.svg']
+              'landing-page/index.html', 'landing-page/guides/claude-code-codex-iphone-android/index.html', 'landing-page/assets/social-card.svg']
 # JSON files and the key paths that hold the desktop app version.
 JSON_FILES = {'desktop/package.json': [('version',)],
               'desktop/package-lock.json': [('version',), ('packages', '', 'version')]}
