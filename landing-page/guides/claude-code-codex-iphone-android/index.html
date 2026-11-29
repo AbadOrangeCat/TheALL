@@ -1,71 +1,56 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>如何用 iPhone 或 Android 继续 Mac 上的 Claude Code / Codex 对话 | TheAll</title>
-  <meta name="description" content="在同一 Wi-Fi 下用手机扫码，打开 Mac 上的 TheAll 工作区，查看 Claude Code 或 Codex 的回复并继续提问。外出使用移动数据时，可通过自建 HTTPS 中继接回同一段对话。">
+  <title>How to continue a Claude Code or Codex chat from your Mac on iPhone or Android | TheAll</title>
+  <meta name="description" content="Scan a QR code to continue a Mac coding session on your phone over Wi-Fi. Learn how to reply to a Claude Code or Codex chat over cellular with a self-hosted relay.">
+  <link rel="alternate" hreflang="en" href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/">
+  <link rel="alternate" hreflang="zh-CN" href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/">
   <link rel="canonical" href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/">
   <link rel="icon" href="../../assets/logo.png">
-  <style>
-    * {box-sizing:border-box}
-    body {margin:0;background:#f6f7f2;color:#1b3533;font:17px/1.75 system-ui,sans-serif}
-    header, main {max-width:48rem;margin:auto;padding:1rem clamp(1.2rem,5vw,3rem)}
-    header {border-bottom:1px solid #c9d4cc}
-    header a {display:inline-flex;align-items:center;gap:.5rem;text-decoration:none;font-weight:700}
-    a {color:#17635b;text-underline-offset:.2em}
-    main {padding-bottom:4rem}
-    h1,h2 {line-height:1.32;text-wrap:balance}
-    h1 {font-size:clamp(2rem,5vw,3.1rem);margin:2rem 0 1rem}
-    h2 {margin:2.4rem 0 .65rem}
-    li + li {margin-top:.6rem}
-    ol {padding-inline-start:1.6em}
-    figure {margin:1rem 0;background:#e8eee7;padding:1.1rem;border-radius:12px}
-    figure img {display:block;max-width:100%;height:auto;margin:auto;border-radius:6px}
-    figcaption {font-size:.88rem;text-align:center;margin-top:.6rem}
-    details {border-bottom:1px solid #c9d4cc;padding:.7rem 0}
-    summary {cursor:pointer;font-weight:600}
-    .download {display:inline-block;color:white;background:#183e39;padding:.7rem 1.2rem;border-radius:8px;text-decoration:none;font-weight:650}
-  </style>
+  <link rel="stylesheet" href="guide.css">
 </head>
 <body>
-  <header><a href="../../"><img src="../../assets/logo.png" width="32" height="32" alt="">TheAll 首页</a></header>
+  <header><a href="../../"><img src="../../assets/logo.png" width="32" height="32" alt="">TheAll</a>
+    <nav aria-label="Guide language"><a lang="en" hreflang="en" href="./" aria-current="page">English</a><a lang="zh-CN" hreflang="zh-CN" href="zh/">简体中文</a></nav></header>
   <main><article>
-    <h1>如何用 iPhone 或 Android 继续 Mac 上的 Claude Code / Codex 对话</h1>
-    <p>Mac 上的测试还在跑，你已经离开了书桌。打开手机，就能看到同一段对话，接着问一句「刚才哪项测试失败了？」。Claude Code 或 Codex 仍在 Mac 的项目目录里工作。</p>
-    <p>先在 Mac 上打开 TheAll，配置好要用的 CLI 和 API 连接，在一个工作区发出第一条消息。整个连接期间让 Mac 保持唤醒，TheAll 保持运行。</p>
+    <h1>How to continue a Claude Code or Codex chat from your Mac on iPhone or Android</h1>
+    <p>Tests are running on your Mac, but you’ve stepped away from your desk. Open the same conversation on your phone and ask, “Which test failed?” Claude Code or Codex picks up the question in the project folder on your Mac.</p>
+    <p>Before pairing, open TheAll on your Mac, set up your chosen CLI and API connection, and send a message in a workspace. Keep the Mac awake and TheAll running while you use your phone.</p>
 
-    <h2>在同一 Wi-Fi 下扫码连接</h2>
-    <p>让两台设备连到同一个可信的家庭或办公网络。快捷连接使用局域网 HTTP，数据以明文传输。初次扫码只需要 Mac 和手机。</p>
+    <h2>Scan to connect on the same Wi-Fi</h2>
+    <p>Connect both devices to a trusted home or office network. Quick pairing uses unencrypted local HTTP. Your Mac hosts the mobile interface.</p>
     <ol>
-      <li>在 Mac 的 TheAll 侧边栏左下角点击<strong>连接手机</strong>，等二维码出现。每个二维码只可使用一次，五分钟内有效。
-        <figure><img src="mac-connect.png" width="198" height="95" alt="Mac 版 TheAll 侧边栏底部的连接手机按钮"><figcaption>在 Mac 侧边栏底部打开扫码入口。</figcaption></figure>
+      <li>Click <strong>Connect phone</strong> at the bottom of the Mac sidebar. A single-use QR code appears. It expires in five minutes.
+        <figure><img src="mac-connect-en.png" width="198" alt="Connect phone button at the bottom of the Mac sidebar"><figcaption>Open the pairing screen from the Mac sidebar.</figcaption></figure>
       </li>
-      <li>用 iPhone 或 Android 的相机扫码，分别在 Safari 或 Chrome 打开链接。配对成功后就会看到已获授权的工作区。
-        <figure><img src="iphone-workspace.png" width="320" height="393" alt="iPhone 上的 TheAll 工作空间菜单，示例项目下列出「检查项目测试」对话"><figcaption>iPhone 真机示例：点「检查项目测试」打开已有对话。</figcaption></figure>
+      <li>Scan the code with your phone’s camera. Open the link in Safari on iPhone or Chrome on Android. Once paired, open the workspace menu to see the projects shared with this phone.
+        <figure><img src="iphone-workspace-en.png" width="320" alt="The workspace menu on an iPhone showing a sample project and its chat"><figcaption>Choose the conversation under your project. This iPhone shows a sample workspace.</figcaption></figure>
       </li>
-      <li>选择刚才在 Mac 上使用的工作区和对话。先核对最后一条回复，再在输入框提问并发送。回到 Mac 打开同一对话，就能看到手机发来的消息。
-        <figure><img src="iphone-reply.png" width="320" height="552" alt="iPhone 上同一段示例对话，用户追加「也把表单测试跑一遍」"><figcaption>iPhone 真机上的示例数据。输入框上方保留了原问题和追加的回复。</figcaption></figure>
+      <li>Open the chat you started on the Mac. Check the last reply, type a follow-up, and tap <strong>Send</strong>. Open that chat on your Mac to see the message you sent from your phone.
+        <figure><img src="iphone-reply-en.png" width="320" alt="A follow-up message and reply in the same example chat on iPhone"><figcaption>The earlier question and the follow-up appear together above the composer. The conversation shown here uses sample data.</figcaption></figure>
       </li>
     </ol>
 
-    <h2>离开 Wi-Fi 后，用移动数据接回对话</h2>
-    <p>外出前准备一台自己管理的公网服务器和一个指向它的域名。Mac 会主动连接中继，手机通过 HTTPS 访问这个域名。家里的路由器无需设置端口转发，手机也无需安装 VPN。中继管理员可读取转发内容，请选择自己信任的服务器。</p>
+    <h2>Continue over cellular with a self-hosted relay</h2>
+    <p>Before you leave home, prepare a public server you control and a domain pointing to it. Your Mac connects out to the relay, and your phone visits the domain over HTTPS. You can leave your router’s port forwarding settings alone. The relay operator can read forwarded traffic, so use a server you trust.</p>
     <ol>
-      <li>在 Mac 上打开<strong>设置 → 手机连接 → 高级连接设置 → 外网中继 → 设置自己的中继服务</strong>，复制电脑公钥，按<a href="https://github.com/AbadOrangeCat/TheALL/tree/master/mobile-relay#readme">中继部署说明</a>配置服务器、域名、HTTPS 和这把公钥。</li>
-      <li>在手机访问总开关关闭时填入中继的 HTTPS 地址，启用<strong>外网中继</strong>，再打开总开关。等 Mac 显示<strong>已连接外网中继</strong>。</li>
-      <li>选择要共享的工作区和<strong>查看与操作</strong>权限，点击<strong>外网配对</strong>，在手机上扫这个新码。局域网和外网入口各配对一次。</li>
-      <li>手机关闭 Wi-Fi，使用移动数据重新打开刚配对的 HTTPS 地址，进入同一段对话。确认能读到最新回复后，收藏这个地址，供下次外出使用。</li>
+      <li>Open the Mac’s mobile access settings, expand the advanced connection settings, and find <strong>Internet relay → Set up your own relay</strong>. Copy the Mac’s public key. Follow the <a href="https://github.com/AbadOrangeCat/TheALL/tree/master/mobile-relay#readme">relay deployment guide</a> to configure your domain, HTTPS, and the authorized key.</li>
+      <li>With the main mobile access switch off, enter the relay’s HTTPS address. Enable the internet relay, then turn mobile access on. Wait for the Mac to show that the relay is connected.</li>
+      <li>Choose the workspace to share and grant <strong>View and control</strong>. Click <strong>Pair over internet relay</strong> and scan the new code. Local Wi-Fi and relay addresses each require their own pairing.</li>
+      <li>Turn off Wi-Fi on your phone, reopen the paired HTTPS address over cellular, and check the last reply in your chat. Bookmark this address for your next trip.</li>
     </ol>
 
-    <h2>连不上时先看哪里？</h2>
-    <details><summary>扫码后一直打不开网页</summary><p>检查手机是否仍在使用移动数据，或连到了隔离设备的访客 Wi-Fi。换到与 Mac 互通的网络，允许 TheAll 的本地网络和防火墙访问，再在 Mac 上重新生成二维码。</p></details>
-    <details><summary>手机能看历史，为什么不能回复？</summary><p>在高级连接设置中检查配对范围。如果给手机的是「仅查看」，为目标工作区选择「查看与操作」，重新生成邀请并扫码。权限选择对新邀请生效。</p></details>
-    <details><summary>家里能连，出门后收藏的地址打不开</summary><p>局域网地址只在原网络有效。外出请打开外网配对时使用的 HTTPS 地址，并确认 Mac 已唤醒、TheAll 正在运行，中继状态显示已连接。</p></details>
+    <h2>Troubleshooting</h2>
+    <details><summary>The QR link won’t open on Wi-Fi</summary><p>Check that your phone is on Wi-Fi and that the network lets devices reach one another. Guest networks often isolate devices. Allow TheAll’s local network and firewall access on the Mac, then generate a fresh QR code.</p></details>
+    <details><summary>I can read the chat. How do I send a reply?</summary><p>Check the permissions in advanced connection settings. If the phone has view-only access, choose the workspace and select “View and control.” Generate a new invitation and scan it to apply the new permissions.</p></details>
+    <details><summary>My bookmarked address only works at home</summary><p>The local address works on the original network. Over cellular, open the HTTPS address you paired through the relay. Check that the Mac is awake, TheAll is running, and the relay shows as connected.</p></details>
 
-    <h2>在 Mac 上开始第一段对话</h2>
-    <p>适用于 Apple 芯片 Mac，系统需要 macOS 14 或更新版本。下载后将 TheAll 拖入「应用程序」。首次启动遇到 macOS 安全提示时，可查看<a href="https://github.com/AbadOrangeCat/TheALL#get-started">安装说明</a>。</p>
-    <a class="download" href="https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.15/TheAll-0.1.15-macos-arm64.dmg">下载 Mac 版 TheAll（DMG）</a>
+    <h2>Start a conversation on your Mac</h2>
+    <p>TheAll runs on Apple Silicon Macs with macOS 14 or later. Open the disk image and drag TheAll to Applications. If macOS shows a security prompt on first launch, see the <a href="https://github.com/AbadOrangeCat/TheALL#get-started">installation notes</a>.</p>
+    <a class="download" href="https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.15/TheAll-0.1.15-macos-arm64.dmg">Download TheAll for Mac (DMG)</a>
   </article></main>
 </body>
 </html>
