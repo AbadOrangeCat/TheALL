@@ -16,7 +16,7 @@
   <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.15"><strong>Download for macOS</strong></a> ·
   <a href="docs/windows.md">Windows guide</a> ·
   <a href="https://abadorangecat.github.io/TheALL/">Website</a> ·
-  <a href="docs/mobile-access.md">Mobile setup</a> ·
+  <a href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/">Mobile setup</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 

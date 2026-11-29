@@ -1,0 +1,22 @@
+* {box-sizing:border-box}
+    body {margin:0;background:#f6f7f2;color:#1b3533;font:17px/1.75 system-ui,sans-serif}
+    header, main {max-width:48rem;margin:auto;padding:1rem clamp(1.2rem,5vw,3rem)}
+    header {border-bottom:1px solid #c9d4cc}
+    header a {display:inline-flex;align-items:center;gap:.5rem;text-decoration:none;font-weight:700}
+    a {color:#17635b;text-underline-offset:.2em}
+    main {padding-bottom:4rem}
+    h1,h2 {line-height:1.32;text-wrap:balance}
+    h1 {font-size:clamp(2rem,5vw,3.1rem);margin:2rem 0 1rem}
+    h2 {margin:2.4rem 0 .65rem}
+    li + li {margin-top:.6rem}
+    ol {padding-inline-start:1.6em}
+    figure {margin:1rem 0;background:#e8eee7;padding:1.1rem;border-radius:12px}
+    figure img {display:block;max-width:100%;height:auto;margin:auto;border-radius:6px}
+    figcaption {font-size:.88rem;text-align:center;margin-top:.6rem}
+    details {border-bottom:1px solid #c9d4cc;padding:.7rem 0}
+    summary {cursor:pointer;font-weight:600}
+    .download {display:inline-block;color:white;background:#183e39;padding:.7rem 1.2rem;border-radius:8px;text-decoration:none;font-weight:650}
+header {display:flex;justify-content:space-between;align-items:center;gap:.65rem;flex-wrap:wrap}
+nav {display:flex;align-items:center;border:1px solid #bdcbbf;border-radius:2rem;padding:.15rem}
+nav a {font-size:.85rem;padding:.3rem .7rem;border-radius:2rem}
+nav a[aria-current="page"] {background:#183e39;color:#fff}

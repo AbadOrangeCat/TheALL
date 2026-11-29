@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>如何用 iPhone 或 Android 继续 Mac 上的 Claude Code / Codex 对话 | TheAll</title>
+  <meta name="description" content="在同一 Wi-Fi 下用手机扫码，打开 Mac 上的 TheAll 工作区，查看 Claude Code 或 Codex 的回复并继续提问。外出使用移动数据时，可通过自建 HTTPS 中继接回同一段对话。">
+  <link rel="alternate" hreflang="en" href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/">
+  <link rel="alternate" hreflang="zh-CN" href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/">
+  <link rel="canonical" href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/zh/">
+  <link rel="icon" href="../../../assets/logo.png">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <header><a href="../../../"><img src="../../../assets/logo.png" width="32" height="32" alt="">TheAll</a>
+    <nav aria-label="教程语言"><a lang="en" hreflang="en" href="../">English</a><a lang="zh-CN" hreflang="zh-CN" href="./" aria-current="page">简体中文</a></nav></header>
+  <main><article>
+    <h1>如何用 iPhone 或 Android 继续 Mac 上的 Claude Code / Codex 对话</h1>
+    <p>Mac 上的测试还在跑，你已经离开了书桌。打开手机，就能看到同一段对话，接着问一句「刚才哪项测试失败了？」。Claude Code 或 Codex 仍在 Mac 的项目目录里工作。</p>
+    <p>先在 Mac 上打开 TheAll，配置好要用的 CLI 和 API 连接，在一个工作区发出第一条消息。整个连接期间让 Mac 保持唤醒，TheAll 保持运行。</p>
+
+    <h2>在同一 Wi-Fi 下扫码连接</h2>
+    <p>让两台设备连到同一个可信的家庭或办公网络。快捷连接使用局域网 HTTP，数据以明文传输。初次扫码只需要 Mac 和手机。</p>
+    <ol>
+      <li>在 Mac 的 TheAll 侧边栏左下角点击<strong>连接手机</strong>，等二维码出现。每个二维码只可使用一次，五分钟内有效。
+        <figure><img src="../mac-connect.png" width="198" height="95" alt="Mac 版 TheAll 侧边栏底部的连接手机按钮"><figcaption>在 Mac 侧边栏底部打开扫码入口。</figcaption></figure>
+      </li>
+      <li>用 iPhone 或 Android 的相机扫码，分别在 Safari 或 Chrome 打开链接。配对成功后就会看到已获授权的工作区。
+        <figure><img src="../iphone-workspace.png" width="320" height="393" alt="iPhone 上的 TheAll 工作空间菜单，示例项目下列出「检查项目测试」对话"><figcaption>iPhone 真机示例：点「检查项目测试」打开已有对话。</figcaption></figure>
+      </li>
+      <li>选择刚才在 Mac 上使用的工作区和对话。先核对最后一条回复，再在输入框提问并发送。回到 Mac 打开同一对话，就能看到手机发来的消息。
+        <figure><img src="../iphone-reply.png" width="320" height="552" alt="iPhone 上同一段示例对话，用户追加「也把表单测试跑一遍」"><figcaption>iPhone 真机上的示例数据。输入框上方保留了原问题和追加的回复。</figcaption></figure>
+      </li>
+    </ol>
+
+    <h2>离开 Wi-Fi 后，用移动数据接回对话</h2>
+    <p>外出前准备一台自己管理的公网服务器和一个指向它的域名。Mac 会主动连接中继，手机通过 HTTPS 访问这个域名。家里的路由器无需设置端口转发，手机也无需安装 VPN。中继管理员可读取转发内容，请选择自己信任的服务器。</p>
+    <ol>
+      <li>在 Mac 上打开<strong>设置 → 手机连接 → 高级连接设置 → 外网中继 → 设置自己的中继服务</strong>，复制电脑公钥，按<a href="https://github.com/AbadOrangeCat/TheALL/tree/master/mobile-relay#readme">中继部署说明</a>配置服务器、域名、HTTPS 和这把公钥。</li>
+      <li>在手机访问总开关关闭时填入中继的 HTTPS 地址，启用<strong>外网中继</strong>，再打开总开关。等 Mac 显示<strong>已连接外网中继</strong>。</li>
+      <li>选择要共享的工作区和<strong>查看与操作</strong>权限，点击<strong>外网配对</strong>，在手机上扫这个新码。局域网和外网入口各配对一次。</li>
+      <li>手机关闭 Wi-Fi，使用移动数据重新打开刚配对的 HTTPS 地址，进入同一段对话。确认能读到最新回复后，收藏这个地址，供下次外出使用。</li>
+    </ol>
+
+    <h2>连不上时先看哪里？</h2>
+    <details><summary>扫码后一直打不开网页</summary><p>检查手机是否仍在使用移动数据，或连到了隔离设备的访客 Wi-Fi。换到与 Mac 互通的网络，允许 TheAll 的本地网络和防火墙访问，再在 Mac 上重新生成二维码。</p></details>
+    <details><summary>手机能看历史，为什么不能回复？</summary><p>在高级连接设置中检查配对范围。如果给手机的是「仅查看」，为目标工作区选择「查看与操作」，重新生成邀请并扫码。权限选择对新邀请生效。</p></details>
+    <details><summary>家里能连，出门后收藏的地址打不开</summary><p>局域网地址只在原网络有效。外出请打开外网配对时使用的 HTTPS 地址，并确认 Mac 已唤醒、TheAll 正在运行，中继状态显示已连接。</p></details>
+
+    <h2>在 Mac 上开始第一段对话</h2>
+    <p>适用于 Apple 芯片 Mac，系统需要 macOS 14 或更新版本。下载后将 TheAll 拖入「应用程序」。首次启动遇到 macOS 安全提示时，可查看<a href="https://github.com/AbadOrangeCat/TheALL#get-started">安装说明</a>。</p>
+    <a class="download" href="https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.15/TheAll-0.1.15-macos-arm64.dmg">下载 Mac 版 TheAll（DMG）</a>
+  </article></main>
+</body>
+</html>

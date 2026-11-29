@@ -132,7 +132,7 @@ TheAll Mobile 可在 **iPhone、iPad 和 Android** 的浏览器中使用；HTTPS
 
 配对时可选择全部或指定工作区，以及**仅查看**或**查看与操作**权限；可随时在桌面应用撤销设备。API Key 不会发送给手机。电脑必须保持运行且未休眠；自建中继能够读取转发的流量，应部署在自己信任的服务器上。项目不提供已托管的公网中继。
 
-[图解：如何用 iPhone 或 Android 继续 Mac 上的 Claude Code / Codex 对话](https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/) · [手机连接指南](docs/mobile-access.md) · [中继部署说明](mobile-relay/README.md)
+[图解：如何用 iPhone 或 Android 继续 Mac 上的 Claude Code / Codex 对话](https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/zh/) · [手机连接指南](docs/mobile-access.md) · [中继部署说明](mobile-relay/README.md)
 
 ## 顺手的快捷键
 
