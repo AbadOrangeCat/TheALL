@@ -126,13 +126,19 @@ final class UpdateInstallCoordinator {
 struct CLIInstallation: Equatable {
     let provider: AIProvider
     let binary: String
-    private var package: String { provider == .openai ? "@openai/codex" : "@anthropic-ai/claude-code" }
+    private var package: String {
+        switch provider {
+        case .claude: "@anthropic-ai/claude-code"
+        case .openai: "@openai/codex"
+        case .gemini: "@google/gemini-cli"
+        }
+    }
     private var cask: String { provider == .openai ? "codex" : "claude-code" }
     private var bin: URL { URL(fileURLWithPath: binary).deletingLastPathComponent() }
     private var prefix: URL { bin.deletingLastPathComponent() }
     private var target: String { URL(fileURLWithPath: binary).resolvingSymlinksInPath().path }
     private var brewCask: Bool {
-        target.hasPrefix(prefix.resolvingSymlinksInPath().path + "/Caskroom/" + cask + "/")
+        provider != .gemini && target.hasPrefix(prefix.resolvingSymlinksInPath().path + "/Caskroom/" + cask + "/")
     }
     private var nativeCodex: Bool {
         provider == .openai && binary == NSHomeDirectory() + "/.local/bin/codex"

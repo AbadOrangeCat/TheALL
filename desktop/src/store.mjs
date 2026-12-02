@@ -6,7 +6,7 @@ import { validateFileList } from './attachments.mjs';
 import { validateNotificationRecords } from './web-push.mjs';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export const providers = new Set(['claude', 'openai']);
+export const providers = new Set(['claude', 'openai', 'gemini']);
 export function requireID(value) {
   if (typeof value !== 'string' || !UUID.test(value)) throw new Error('Invalid identifier');
   return value;
@@ -92,14 +92,14 @@ function validateState(state) {
 }
 
 export class Store {
-  constructor(directory, { encrypt, decrypt } = {}) {
+  constructor(directory, { encrypt, decrypt, releaseVersion } = {}) {
     this.directory = path.resolve(directory); this.encrypt = encrypt; this.decrypt = decrypt;
     fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     if (fs.lstatSync(this.directory).isSymbolicLink()) throw new Error('Application data cannot be a symbolic link');
     this.file = path.join(this.directory, 'workspaces.json');
     try {
       this.state = fs.existsSync(this.file) ? validateState(JSON.parse(readFile(this.file))) : {
-        version: 1, workspaces: [], chats: {}, devices: [], selectedWorkspaceId: null,
+        version: 1, lastSeenRelease: releaseVersion, workspaces: [], chats: {}, devices: [], selectedWorkspaceId: null,
         settings: { defaultDirectory: os.homedir(), theme: 'dark', fontFamily: 'Segoe UI', fontSize: 14, language: 'en' }
       };
     } catch (error) {

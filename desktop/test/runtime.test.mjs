@@ -41,6 +41,42 @@ async function fixture(t, extra={}) {
 }
 function mutation(runtime, values={}) {return {requestId:randomUUID(),bootID:runtime.bootID,...values};}
 
+test('release highlights follow the installed version across installs, upgrades and rollbacks', async t => {
+  const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'theall-release-notes-'));
+  t.after(() => fs.rmSync(webRoot, { recursive: true, force: true }));
+  const options = { webRoot, version: '1.0.0' };
+  const f = await fixture(t, options);
+  const notes = { title: 'Changes', dismiss: 'Done', items: ['One change'] };
+  function bundle(version) {
+    fs.writeFileSync(path.join(webRoot, 'release-highlights.json'), JSON.stringify({
+      version, locales: { en: notes, 'zh-Hans': { ...notes, title: '本次更新', macos: ['Mac only'] } }
+    }));
+  }
+  const pending = (locale = 'en') => f.runtime.desktop('update.highlights', {locale});
+  const presented = () => f.runtime.desktop('update.highlightsShown');
+  bundle(options.version);
+  assert.equal(await pending(), null);
+  options.version = '1.2.0';
+  await f.restart();
+  assert.equal(await pending(), null, 'old release copy must not appear');
+  bundle(options.version);
+  assert.deepEqual(await pending('zh-Hans'), { ...notes, title: '本次更新' });
+  assert.deepEqual(await pending('unknown'), notes);
+  await presented();
+  await f.restart();
+  assert.equal(await pending(), null);
+  for (const version of ['1.1.9', '1.2.0']) {
+    options.version = version;
+    bundle(version);
+    await f.restart();
+    assert.equal(await pending(), null);
+  }
+  options.version = '1.10.0';
+  bundle(options.version);
+  await f.restart();
+  assert.deepEqual(await pending(), notes);
+});
+
 test('native Windows absolute paths and RFC1918 selection exclude drive-relative/device/public addresses',()=>{
   for(const v of ['C:\\Projects\\AI','D:/Project with spaces','\\\\server\\share\\folder'])assert.equal(isAbsoluteDirectory(v,'win32'),true,v);
   for(const v of ['C:folder','\\folder','/folder','//?/C:/foo','\\\\?\\GLOBALROOT\\Device','relative','C:\\a\u0000b'])assert.equal(isAbsoluteDirectory(v,'win32'),false,v);

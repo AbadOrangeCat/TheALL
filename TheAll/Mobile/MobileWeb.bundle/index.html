@@ -51,6 +51,7 @@
     <main class="chat-panel">
       <header class="chat-header"><button id="open-sidebar" class="icon-button mobile-only" aria-label="Open workspaces">☰</button>
         <div class="chat-heading"><h1 id="chat-title" data-i18n="chooseChat">Choose a conversation</h1><span id="chat-subtitle" class="small muted"></span></div>
+        <select id="chat-provider" aria-label="AI provider" hidden><option value="claude">Claude Code</option><option value="openai">Codex</option><option value="gemini">Gemini</option></select>
         <button id="open-notifications" class="icon-button notification-button" type="button" aria-label="Task completion alerts" title="Task completion alerts">🔔</button>
         <span id="connection" class="connection" role="status"></span>
       </header>
@@ -91,7 +92,7 @@
   </div>
   <dialog id="new-dialog"><form id="new-form"><div class="dialog-heading"><h2 data-i18n="newChat">New conversation</h2><button type="button" class="icon-button" id="close-new" aria-label="Close">×</button></div>
     <label for="new-workspace" data-i18n="workspace">Workspace</label><select id="new-workspace"></select>
-    <label for="new-provider" data-i18n="provider">AI provider</label><select id="new-provider"><option value="claude">Claude Code</option><option value="openai">Codex</option></select>
+    <label for="new-provider" data-i18n="provider">AI provider</label><select id="new-provider"><option value="claude">Claude Code</option><option value="openai">Codex</option><option value="gemini">Gemini</option></select>
     <label for="new-directory" data-i18n="directory">Folder on your Mac</label><input id="new-directory" placeholder="/Users/you/Projects" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <p class="small muted" data-i18n="newHelp">Uses the saved API connection on your Mac. Enter an existing folder on that Mac.</p>
     <p id="new-error" class="error" role="alert" hidden></p><button id="create-chat" type="submit" class="primary wide" data-i18n="create">Create conversation</button><button id="discard-create" type="button" class="text-button" data-i18n="discardRetry" hidden>Keep draft; stop retrying</button>

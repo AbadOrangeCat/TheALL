@@ -63,9 +63,9 @@ final class HookMessageTests: XCTestCase {
     }
 
     func testAgentAllCasesExcludesShell() {
-        XCTAssertEqual(HookMessage.Agent.allCases.count, 3)
+        XCTAssertEqual(HookMessage.Agent.allCases.count, 4)
         let raws = Set(HookMessage.Agent.allCases.map(\.rawValue))
-        XCTAssertEqual(raws, ["claude", "opencode", "codex"])
+        XCTAssertEqual(raws, ["claude", "opencode", "codex", "gemini"])
         XCTAssertFalse(raws.contains("shell"))
     }
 

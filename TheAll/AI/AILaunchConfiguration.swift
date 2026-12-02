@@ -45,6 +45,7 @@ struct AILaunchConfiguration {
             // These inherited overrides win over SDK effort settings, even
             // when apply_flag_settings acknowledges the selected level.
             "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_EXTRA_BODY",
+            "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "GEMINI_MODEL",
             "OPENAI_API_KEY", "OPENAI_BASE_URL", "THEALL_OPENAI_API_KEY",
         ].map { ($0, "") })
         environment["PATH"] = ([URL(fileURLWithPath: binary).deletingLastPathComponent().path] + searchPaths)
@@ -68,6 +69,14 @@ struct AILaunchConfiguration {
             environment["ANTHROPIC_BASE_URL"] = connection.baseURL
             // A saved apiKeyHelper or login must not override this session's key.
             arguments += ["--setting-sources", "", "--settings", "{\"apiKeyHelper\":\"\"}"]
+            if !connection.model.isEmpty { arguments += ["--model", connection.model] }
+        case .gemini:
+            environment["GEMINI_API_KEY"] = connection.apiKey
+            environment["GOOGLE_GEMINI_BASE_URL"] = connection.baseURL
+            environment["GOOGLE_GENAI_API_VERSION"] = "v1beta"
+            environment["GOOGLE_GENAI_USE_VERTEXAI"] = "false"
+            environment["GEMINI_CLI_HOME"] = claudeConfigurationDirectory.deletingLastPathComponent()
+                .appendingPathComponent("gemini").path
             if !connection.model.isEmpty { arguments += ["--model", connection.model] }
         case .openai:
             // A shared background daemon may have been started with another
@@ -100,6 +109,8 @@ struct AILaunchConfiguration {
             result.arguments += ["--print", "--input-format", "stream-json", "--output-format", "stream-json",
                                  "--verbose", "--include-partial-messages", "--include-hook-events", "--replay-user-messages", "--permission-prompt-tool", "stdio",
                                  "--dangerously-skip-permissions"]
+        case .gemini:
+            result.arguments += ["--acp"]
         case .openai:
             result.arguments += ["-c", "approval_policy=\"never\"", "-c", "sandbox_mode=\"danger-full-access\"",
                                  "app-server", "--listen", "stdio://"]

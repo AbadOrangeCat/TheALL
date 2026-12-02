@@ -2,14 +2,22 @@ import Foundation
 import Security
 
 enum AIProvider: String, CaseIterable, Codable, Identifiable {
-    case claude, openai
+    case claude, openai, gemini
 
     var id: String { rawValue }
-    var title: String { self == .claude ? "Claude" : "OpenAI" }
-    var tool: String { self == .claude ? "Claude Code" : "Codex" }
-    var executable: String { self == .claude ? "claude" : "codex" }
+    var title: String {
+        switch self { case .claude: "Claude"; case .openai: "OpenAI"; case .gemini: "Gemini" }
+    }
+    var tool: String {
+        switch self { case .claude: "Claude Code"; case .openai: "Codex"; case .gemini: "Gemini CLI" }
+    }
+    var executable: String { self == .openai ? "codex" : rawValue }
     var defaultBaseURL: String {
-        self == .claude ? "https://api.anthropic.com" : "https://api.openai.com/v1"
+        switch self {
+        case .claude: "https://api.anthropic.com"
+        case .openai: "https://api.openai.com/v1"
+        case .gemini: "https://generativelanguage.googleapis.com"
+        }
     }
 }
 
@@ -76,6 +84,9 @@ struct AIConnectionPaste: Equatable {
         var names: [String: Name] = [
             "ANTHROPIC_AUTH_TOKEN": Name(field: .apiKey, rank: 2, provider: .claude, bearer: true),
             "ANTHROPIC_API_KEY": Name(field: .apiKey, rank: 2, provider: .claude, bearer: false),
+            "GEMINI_API_KEY": Name(field: .apiKey, rank: 2, provider: .gemini),
+            "GOOGLE_GEMINI_BASE_URL": Name(field: .baseURL, rank: 2, provider: .gemini),
+            "GEMINI_MODEL": Name(field: .model, rank: 2, provider: .gemini),
             "OPENAI_API_KEY": Name(field: .apiKey, rank: 2, provider: .openai),
             "CODEX_API_KEY": Name(field: .apiKey, rank: 2, provider: .openai),
             "ANTHROPIC_BASE_URL": Name(field: .baseURL, rank: 2, provider: .claude),
@@ -220,7 +231,7 @@ struct AIConnectionPaste: Equatable {
 enum AIConnectionError: LocalizedError {
     case invalidKey, invalidURL, invalidModel, corruptCredential, credentialHelperUnavailable, credentialAuthorizationRequired, legacyCredentialAuthorizationRequired
     case keychain(OSStatus)
-    case missingCLI(String)
+    case missingCLI(String), chatBusy
 
     var errorDescription: String? {
         switch self {
@@ -232,6 +243,7 @@ enum AIConnectionError: LocalizedError {
         case .credentialAuthorizationRequired: return L10n.string("ai.error.keychainAuthorization")
         case .legacyCredentialAuthorizationRequired: return L10n.string("ai.error.keychainLegacy")
         case .keychain(let status): return L10n.string("ai.error.keychain", status)
+        case .chatBusy: return L10n.string("mobile.error.busy")
         case .missingCLI(let name): return L10n.string("ai.error.cli", name)
         }
     }

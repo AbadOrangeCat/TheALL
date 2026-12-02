@@ -35,7 +35,7 @@ final class MobileChatAPI {
             // session restoration, or any other resource-specific state.
             if request.path == "/api/chats" { _ = try createWorkspaceID(body, access: device.access) }
             else if parts.count == 4, parts[0] == "api", parts[1] == "chats",
-                    let id = UUID(uuidString: parts[2]), ["send", "steer", "interrupt", "answer"].contains(parts[3]) {
+                    let id = UUID(uuidString: parts[2]), ["send", "steer", "interrupt", "answer", "provider"].contains(parts[3]) {
                 _ = try authorizeConversation(id, access: device.access)
             } else { throw APIError(404, "mobile.error.notFound") }
             guard body["bootID"] as? String == bootID else { throw APIError(409, "mobile.error.restarted") }
@@ -228,7 +228,23 @@ final class MobileChatAPI {
                      stillAuthorized: @escaping () -> Bool) async throws -> MobileHTTPResponse {
         guard stillAuthorized() else { throw APIError(401, "mobile.error.authorization") }
         _ = try authorizeConversation(id, access: access)
-        guard ["send", "steer", "interrupt", "answer"].contains(action) else { throw APIError(404, "mobile.error.notFound") }
+        guard ["send", "steer", "interrupt", "answer", "provider"].contains(action) else { throw APIError(404, "mobile.error.notFound") }
+        if action == "provider" {
+            guard let raw = body["provider"] as? String, let target = AIProvider(rawValue: raw) else {
+                throw APIError(400, "mobile.error.request")
+            }
+            guard let session = registry.session(for: id), let chat = session.chat else { throw APIError(409, "mobile.error.notReady") }
+            if let expected = body["expectedProvider"] as? String, expected != chat.provider.rawValue {
+                throw APIError(409, "mobile.error.changed")
+            }
+            do {
+                guard try session.switchProvider(to: target) else { throw APIError(409, "mobile.error.connection") }
+            } catch AIConnectionError.chatBusy { throw APIError(409, "mobile.error.busy") }
+            catch { throw APIError(409, "mobile.error.connection") }
+            session.refreshModels()
+            session.flushHistory()
+            return .json(["ok": true, "id": id.uuidString])
+        }
         if action == "send" || action == "steer" {
             let steering = action == "steer"
             let expectedToken = body["steerToken"] as? String
@@ -250,6 +266,11 @@ final class MobileChatAPI {
                 guard let value = raw as? String, value.utf8.count <= 32 else { throw APIError(400, "mobile.error.request") }
                 effort = value
             } else { effort = nil }
+            let sendingSession = steering ? registry.sessions[id] : registry.session(for: id)
+            guard let sendingChat = sendingSession?.chat else { throw APIError(409, "mobile.error.connection") }
+            if let expected = body["provider"] as? String, expected != sendingChat.provider.rawValue {
+                throw APIError(409, "mobile.error.changed")
+            }
             guard registry.beginAttachmentImport() else { throw APIError(409, "mobile.error.busy") }
             defer { registry.endAttachmentImport() }
             let imageStore = registry.history.imageStore
@@ -271,7 +292,7 @@ final class MobileChatAPI {
             defer { if !keepImages { batch.discard(imageStore: imageStore, fileStore: fileStore) } }
             guard stillAuthorized() else { throw APIError(401, "mobile.error.authorization") }
             _ = try authorizeConversation(id, access: access)
-            guard let session = steering ? registry.sessions[id] : registry.session(for: id), let chat = session.chat else { throw APIError(409, "mobile.error.connection") }
+            guard let session = registry.sessions[id], let chat = session.chat, chat === sendingChat else { throw APIError(409, "mobile.error.changed") }
             // A newly restored backend needs its protocol handshake. No prompt
             // is queued while disconnected; authorization is checked again after await.
             if !steering, !chat.isReady, !chat.isBusy, chat.errorMessage == nil {

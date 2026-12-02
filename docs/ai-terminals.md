@@ -1,7 +1,7 @@
 # AI chats
 
 The app product is **TheAll.app**; its version comes from `MARKETING_VERSION` in `project.yml`. Debug windows and menus use **TheAll dev**; Release uses **TheAll**. Every new tab, split pane,
-and workspace starts at a Claude / OpenAI selector. Restored leaves reopen their saved chat. Existing panes
+and workspace starts at a Claude / OpenAI / Gemini selector. Restored leaves reopen their saved chat. Existing panes
 retain their connection form, process, conversation, and draft across navigation.
 
 Choose a project folder, then select a provider to reuse its saved API connection, or enter an API key and
@@ -9,6 +9,12 @@ optional Base URL. The model field is a dropdown. The connection form's refresh 
 from that endpoint; the chat loads its catalog automatically and has no refresh button. The default or previously saved model remains available if
 model discovery fails. The API list describes endpoint availability, not a promise
 that every listed model supports the coding agent's tools or context requirements.
+
+## Continue a chat with another provider
+
+After a turn finishes, select a provider in the chat header. The same tab keeps its working folder, draft, attachments and messages. Older replies keep their original author. The next prompt gives the selected backend the conversation so far, including work done since it last participated. Long conversations include a recent excerpt and a reference to the full transcript. Switching alone does not submit the draft.
+
+Install the CLI for each provider you use. For Gemini, install `@google/gemini-cli` and configure the Gemini API key in TheAll. The default endpoint is Google AI Studio. A custom gateway must implement the Gemini API under `/v1beta`. A paired phone uses the connections saved on its desktop.
 
 Model menus use the same ordering after API/CLI catalogs are merged, including cached
 and backend-only entries. Default remains the first option. Known Claude lines are
@@ -172,7 +178,7 @@ A stale task token is rejected without starting a new turn. Failed validation or
 
 Drag image files into the desktop conversation or input box, use the attachment button beside the working folder, or paste a screenshot/image with **⌘V**. The drop area highlights while hovering. Up to four photos can be attached; dropping only adds a draft attachment and never sends a message or inserts a file path into the text. Thumbnails appear above the input; click to preview or remove one before sending. Photos can be sent with a question or without text. The selected provider/model must support image input.
 
-The desktop accepts system-decodable images, including JPEG, PNG and HEIC, up to 20 MB per source. It corrects orientation, reduces the longest side to 2048 pixels, and creates a metadata-free JPEG/PNG copy of at most 2 MB. Originals are not changed. Prepared photos are saved privately in `ChatHistory/Attachments`; history and unsent desktop drafts retain references across restarts. The app sends the prepared copy to the AI endpoint through Claude Code or Codex when you press Send. Missing/unreadable attachments report an error and are not silently omitted.
+The desktop accepts system-decodable images, including JPEG, PNG and HEIC, up to 20 MB per source. It corrects orientation, reduces the longest side to 2048 pixels, and creates a metadata-free JPEG/PNG copy of at most 2 MB. Originals are not changed. Prepared photos are saved privately in `ChatHistory/Attachments`; history and unsent desktop drafts retain references across restarts. The app sends the prepared copy to the AI endpoint through the selected CLI when you press Send. Missing/unreadable attachments report an error and are not silently omitted.
 
 Photo selection/import does not send a message. A failed send or rejected model switch preserves attachments. Recalling older text with ↑ / ↓ does not automatically reattach historical photos. Remote messages keep the desktop text and photo draft intact.
 
@@ -186,10 +192,10 @@ session ID. A serial background writer checkpoints continuous changes every 300m
 application termination and pane detachment flush pending changes. The directory is
 0700 and files are 0600. API connections/credentials remain in Keychain, not snapshots.
 
-Photo messages or drafts use snapshot v2; this build reads both v1 and v2. Older builds reject v2 rather than overwrite a conversation while dropping its photos. Keep this build or a newer one to reopen chats that contain photos.
+The history reader supports snapshot versions 1–4. Photos require v2, file attachments require v3, and conversations with multiple providers or a pending handoff require v4. Older readers reject unsupported versions before writing.
 
 Relaunch immediately restores the visible history, including completed progress
-collapse flags, then reconnects to the original Claude session or Codex thread. Missing
+collapse flags, then reconnects to the saved backend session. Missing
 credentials or backend history produce an error with the local transcript/draft intact;
 the app never silently starts an empty thread. Interrupted work is not automatically
 resubmitted. Changing connection settings preserves the same provider's chat.
@@ -200,12 +206,13 @@ configuration directory, with title, date and folder. Explicitly choose one to i
 no guessed match or shared CLI-home scan is performed. Import stops the empty
 backend first, keeps the selected model and draft, and checkpoints the chosen session
 under the current terminal UUID so later reopenings go straight to that conversation. Original JSONL files are untouched.
-This legacy importer is for Claude; new snapshots restore both Claude and Codex.
+This legacy importer is for Claude; new snapshots restore chats for all three providers.
 
 ## Backends
 
 - `AILaunchConfiguration` creates executable, argv and per-process environment.
   `AIChatProcess` uses private stdin/stdout pipes; there is no shell-command injection.
+- Gemini CLI runs in Agent Client Protocol mode using `--acp`. The app keeps its Gemini configuration in a private app directory and sends the configured key through `GEMINI_API_KEY`. The model catalog uses `GET /v1beta/models` and includes models that support `generateContent`.
 - Claude Code runs persistently in `--print --input-format stream-json
   --output-format stream-json --verbose --include-partial-messages --include-hook-events
   --permission-prompt-tool stdio --dangerously-skip-permissions` mode. The host acknowledges the SDK `initialize`
@@ -250,24 +257,9 @@ This legacy importer is for Claude; new snapshots restore both Claude and Codex.
 
 ## Scope and persistence
 
-The native composer replaces the CLI's terminal UI. Existing processes in an
-already-running older build are unchanged until that app is restarted; they are
-not imported into new native chats. Within a running pane, model switches preserve
-the entire backend conversation. App-relaunch conversation restore, migration of
-legacy shell actions/resume settings, and sidebar status-hook integration remain
-separate future work. Connection settings ends the current chat after confirmation.
+The native composer stores chat history per terminal. Changing models within a provider uses its existing backend conversation. Switching providers starts a session on the selected backend and hands over the saved conversation on the next send.
 
-The working directory starts from the pane's saved/inherited directory, falling
-back to the user's home directory. It is selectable before connection and through
-the folder path at the bottom of the chat. Changes are persisted in TerminalPwdStore
-for pane inheritance and relaunch. Switching waits for an idle chat with no pending questions.
-Claude restarts with the same `--resume` session ID, the selected process cwd,
-and automatic execution enabled. Codex keeps its
-process/thread and sends `cwd` on each `turn/start`. Both preserve transcript and
-draft. A restart failure leaves those visible and allows choosing a folder again.
-Conversation output and draft are retained in
-memory by TheAll; the CLIs may maintain their normal local session records. CLI
-exit leaves the visible transcript and unsent draft intact and disables sending.
+The working directory starts from the pane's saved or inherited directory, falling back to the home directory. Its folder control is available before connection and between turns. Claude reopens its session with the selected process directory. Codex sends the current directory with each turn. TheAll retains the visible transcript and unsent draft if the CLI exits.
 
 The underlying Ghostty view remains available to existing code. It now resets
 synthetic link-hover modifiers before wheel events and briefly redraws a visible

@@ -13,7 +13,7 @@ do {
     let encoded = FileHandle.standardInput.readDataToEndOfFile()
     guard encoded.count <= 1_048_576 else { throw AICredentialHelperIdentity.Failure.status(errSecParam) }
     let request = try JSONDecoder().decode(AICredentialHelperRequest.self, from: encoded)
-    guard ["claude", "openai"].contains(request.provider) else { throw AICredentialHelperIdentity.Failure.status(errSecParam) }
+    guard ["claude", "openai", "gemini"].contains(request.provider) else { throw AICredentialHelperIdentity.Failure.status(errSecParam) }
     try AICredentialHelperIdentity.check(SecKeychainSetUserInteractionAllowed(false))
     var keychain: SecKeychain?
     if let path = request.keychainPath { try AICredentialHelperIdentity.check(SecKeychainOpen(path, &keychain)) }

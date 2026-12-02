@@ -7,6 +7,9 @@
 const names = new Map([
   ['ANTHROPIC_AUTH_TOKEN', { field: 'apiKey', rank: 2, provider: 'claude', bearer: true }],
   ['ANTHROPIC_API_KEY', { field: 'apiKey', rank: 2, provider: 'claude', bearer: false }],
+  ['GEMINI_API_KEY', { field: 'apiKey', rank: 2, provider: 'gemini' }],
+  ['GOOGLE_GEMINI_BASE_URL', { field: 'baseURL', rank: 2, provider: 'gemini' }],
+  ['GEMINI_MODEL', { field: 'model', rank: 2, provider: 'gemini' }],
   ['OPENAI_API_KEY', { field: 'apiKey', rank: 2, provider: 'openai' }],
   ['CODEX_API_KEY', { field: 'apiKey', rank: 2, provider: 'openai' }],
   ['ANTHROPIC_BASE_URL', { field: 'baseURL', rank: 2, provider: 'claude' }],
@@ -107,6 +110,6 @@ export function describeConnectionPaste(parsed, provider, t, locale = 'en') {
   try { list = new Intl.ListFormat(locale, { type: 'conjunction' }).format(labels); } catch { list = labels.join(', '); }
   let summary = t('ai.paste.applied').replace('%@', list);
   if (parsed.ignored.length) summary += ' ' + t('ai.paste.ignored').replace('%@', parsed.ignored.join(', '));
-  const tool = { claude: 'Claude Code', openai: 'Codex' }[parsed.provider];
+  const tool = { claude: 'Claude Code', openai: 'Codex', gemini: 'Gemini CLI' }[parsed.provider];
   return { summary, warning: tool && parsed.provider !== provider ? t('ai.paste.otherProvider').replace('%@', tool) : '' };
 }

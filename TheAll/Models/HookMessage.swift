@@ -14,6 +14,7 @@ struct HookMessage: Decodable, Equatable {
         case claude
         case opencode
         case codex
+        case gemini
 
         var id: String { rawValue }
 
@@ -28,7 +29,7 @@ struct HookMessage: Decodable, Equatable {
         /// `resumeCommand` (claude/codex via `agent-hook.py`, opencode via
         /// the `theall-status.js` plugin). Used to render the Resume toggle
         /// row only for supported agents.
-        var supportsResume: Bool { true }
+        var supportsResume: Bool { self != .gemini }
 
         /// Identify which agent owns a stored resume command by its leading
         /// CLI token. Returns nil for malformed strings.
@@ -77,6 +78,7 @@ extension HookMessage.Agent {
         case .claude:   return "Claude"
         case .opencode: return "OpenCode"
         case .codex:    return "Codex"
+        case .gemini:   return "Gemini"
         }
     }
 
@@ -86,6 +88,7 @@ extension HookMessage.Agent {
         case .claude:   return L10n.Settings.Agents.claude
         case .opencode: return L10n.Settings.Agents.opencode
         case .codex:    return L10n.Settings.Agents.codex
+        case .gemini:   return "Gemini"
         }
     }
 }

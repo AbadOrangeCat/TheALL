@@ -891,3 +891,35 @@ test('every finished turn reports its outcome for the tab dot, including failure
   await f.session.close();
   assert.equal(finished.length, 3, 'Closing an idle session reports nothing');
 });
+
+test('Gemini ACP carries the previous providers’ transcript once and resumes the same session', async t => {
+  const f = await fixture(t, 'gemini', (message, child) => {
+    if (message.method === 'initialize') child.respond(message, { protocolVersion: 1, agentCapabilities: { loadSession: true } });
+    if (message.method === 'authenticate') child.respond(message);
+    if (message.method === 'session/new') child.respond(message, { sessionId: 'gemini-session' });
+  }, { needsContext: true, messages: [{ id: 'u', provider: 'openai', role: 'user', text: 'The budget is 72.' }, { id: 'a', provider: 'claude', role: 'assistant', text: 'Work in the reports directory.' }] });
+  await f.session.start();
+  assert.ok(f.launch().args.includes('--acp'));
+  assert.equal(f.launch().options.env.GEMINI_API_KEY, 'fake-secret-key');
+  assert.equal(f.child.sent.find(m => m.method === 'authenticate').params.methodId, 'gemini-api-key');
+  await f.session.send({ text: 'Continue with both constraints.' });
+  const prompt = f.child.sent.find(m => m.method === 'session/prompt');
+  assert.equal(prompt.jsonrpc, '2.0');
+  assert.match(prompt.params.prompt[0].text, /budget is 72/);
+  assert.match(prompt.params.prompt[0].text, /reports directory/);
+  assert.equal(f.chat.messages.at(-1).text, 'Continue with both constraints.');
+  f.child.emitJSON({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'gemini-session', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Understood' } } } });
+  f.child.respond(prompt, { stopReason: 'end_turn' });
+  assert.equal(f.chat.messages.at(-1).text, 'Understood');
+  assert.equal(f.session.isBusy, false);
+  await f.session.send({ text: 'Next' });
+  assert.deepEqual(f.child.sent.at(-1).params.prompt, [{ type: 'text', text: 'Next' }]);
+});
+
+test('Claude receives the switched transcript without changing the visible user prompt', async t => {
+  const f = await fixture(t, 'claude', null, { needsContext: true, messages: [{ id: 'u', provider: 'openai', role: 'user', text: 'Remember 19.' }] });
+  await f.session.start();
+  await f.session.send({ text: 'What number?' });
+  assert.match(f.child.sent.at(-1).message.content, /Remember 19/);
+  assert.equal(f.chat.messages.at(-1).text, 'What number?');
+});

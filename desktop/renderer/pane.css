@@ -10,7 +10,7 @@ body { font-size:var(--chat-size); background:var(--canvas); }
 /* Chat header (AIChatView.swift): 40pt, sidebar fill, hairline below. */
 .desktop-chat-header { display:flex; align-items:center; gap:8px; min-height:40px; padding:4px 12px 4px 16px; flex-shrink:0; background:var(--sidebar); border-bottom:1px solid var(--border); color:var(--text); font-size:13px; font-weight:600; }
 .desktop-chat-header>.icon svg { width:14px; height:14px; }
-.desktop-chat-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.desktop-chat-header #chat-provider { margin-right:auto; }
 .desktop-chat-settings { display:flex; align-items:center; gap:6px; min-height:28px; padding:4px 8px; border-radius:6px; color:var(--muted); font-size:11px; font-weight:500; }
 .desktop-chat-settings:hover:not(:disabled) { background:var(--border); color:var(--text); }
 .desktop-chat-settings svg { width:13px; height:13px; }

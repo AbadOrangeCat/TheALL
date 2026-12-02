@@ -6,7 +6,7 @@ import { resolveCLI } from './ai.mjs';
 import { CHECK_INTERVAL, newerVersion, versionParts } from './updater.mjs';
 
 const execute = promisify(execFile);
-const packages = { claude: '@anthropic-ai/claude-code', openai: '@openai/codex' };
+const packages = { claude: '@anthropic-ai/claude-code', openai: '@openai/codex', gemini: '@google/gemini-cli' };
 const ids = { claude: 'Anthropic.ClaudeCode', openai: 'OpenAI.Codex' };
 const registry = 'https://registry.npmjs.org';
 const exists = async file => (await stat(file).catch(() => null))?.isFile();
@@ -15,7 +15,7 @@ const same = (a,b) => path.normalize(a).toLowerCase() === path.normalize(b).toLo
 export async function installation(provider, cli, env, fileExists = exists) {
   const script = cli.prefix[0];
   const entry = path.normalize(script || cli.command);
-  const names = provider === 'claude' ? ['cli.js','bin/claude.exe'] : ['bin/codex.js'];
+  const names = {claude: ['cli.js','bin/claude.exe'], openai: ['bin/codex.js'], gemini: ['bundle/gemini.js','dist/index.js']}[provider];
   const suffix = names.map(name=>path.join('node_modules',packages[provider],name)).find(end=>entry.toLowerCase().endsWith(path.sep+end.toLowerCase()));
   if (suffix) {
     const prefix = entry.slice(0,-suffix.length);
@@ -33,7 +33,7 @@ export async function installation(provider, cli, env, fileExists = exists) {
     const id = ids[provider];
     const target = await realpath(cli.command).catch(() => cli.command);
     const directory = path.relative(path.join(local,'Microsoft','WinGet','Packages'),target).split(path.sep)[0];
-    if (directory.toLowerCase().startsWith(id.toLowerCase() + '_microsoft.winget.source_')) {
+    if (id && directory.toLowerCase().startsWith(id.toLowerCase() + '_microsoft.winget.source_')) {
       const winget = path.join(local,'Microsoft','WindowsApps','winget.exe');
       if (await fileExists(winget)) return {kind:'winget',winget,id};
     }

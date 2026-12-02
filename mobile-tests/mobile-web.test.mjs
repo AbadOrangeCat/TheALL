@@ -137,7 +137,7 @@ test('shell references are local; no unsafe HTML assignment or browser-persisten
   assert.doesNotMatch(app, /\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML|localStorage|sessionStorage|indexedDB/);
   assert.doesNotMatch(html, /(?:src|href)="https?:/);
   assert.match(app, /data\?\.isReady \|\| data\?\.canResume/);
-  assert.equal((app.match(/bootID: state\.bootID/g) || []).length, 4);
+  assert.equal((app.match(/bootID: state\.bootID/g) || []).length, 5);
 });
 
 test('response body reads share the timeout and retain uncertain mutation outcome', async () => {

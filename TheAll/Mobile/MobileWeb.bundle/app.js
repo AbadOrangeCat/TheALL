@@ -8,6 +8,7 @@ import { reasoningOptions, selectedReasoningEffort } from './effort.js';
 import { FILE_LIMITS, FileError, validateFileSelection, prepareFile, splitAttachments, filePath, fileSize, freezeFileSubmission, removeSubmittedFiles } from './files.js';
 import { PHOTO_LIMITS, PhotoError, validatePhotoSelection, preparePhoto, imagePath, freezePhotoSubmission, removeSubmittedPhotos } from './photos.js';
 
+const providerName = provider => ({openai: 'Codex', claude: 'Claude Code', gemini: 'Gemini'})[provider] || 'AI';
 const $ = id => document.getElementById(id);
 const secure = window.isSecureContext;
 const quickLAN = isPrivateLANHTTP(location);
@@ -330,7 +331,7 @@ function chatSummary(id = state.selected) { return state.workspaces.flatMap(w =>
 function updateHeader() {
   const summary = chatSummary(); const chat = state.chats.get(state.selected);
   $('chat-title').textContent = summary?.title || t('chooseChat');
-  $('chat-subtitle').textContent = state.selected ? `${(chat?.provider || summary?.provider) === 'openai' ? 'Codex' : 'Claude Code'} · ${t(chat?.isBusy ? 'running' : summary?.status || 'idle')}` : '';
+  $('chat-subtitle').textContent = state.selected ? `${providerName(chat?.provider || summary?.provider)} · ${t(chat?.isBusy ? 'running' : summary?.status || 'idle')}` : '';
   $('directory').textContent = chat?.directory || summary?.directory || '';
   $('directory').title = $('directory').textContent;
 }
@@ -338,6 +339,13 @@ function rememberDraft() {
   if (!state.selected) return;
   state.drafts.set(state.selected, $('draft').value);
   state.scroll.set(state.selected, { top: $('transcript').scrollTop, bottom: atBottom() });
+}
+function applyChatSnapshot(id, incoming) {
+  const previous = state.chats.get(id);
+  if (previous && previous.provider !== incoming.provider) {
+    state.models.delete(id); state.efforts.delete(id); state.modelNotices.delete(id);
+  }
+  state.chats.set(id, mergePage(previous, incoming));
 }
 async function selectChat(id) {
   notificationNavigationError = ''; showError('global-error', '');
@@ -352,7 +360,7 @@ async function selectChat(id) {
     if (selection !== state.selection || !state.authenticated) return;
     updateBootID(data.bootID); applyAccess(data.access);
     if (selection !== state.selection) return;
-    state.chats.set(id, mergePage(state.chats.get(id), data)); connected(true); renderChat(!hadCached);
+    applyChatSnapshot(id, data); connected(true); renderChat(!hadCached);
   } catch (error) { if (selection === state.selection) handleReadError(error, 'chat-error'); }
 }
 function handleReadError(error, target = 'global-error') {
@@ -382,7 +390,7 @@ async function poll() {
       if (selection === state.selection && state.authenticated && session === state.sessionGeneration) {
         updateBootID(chat.bootID); applyAccess(chat.access);
         if (selection !== state.selection) return;
-        state.chats.set(id, mergePage(state.chats.get(id), chat)); renderChat();
+        applyChatSnapshot(id, chat); renderChat();
       }
     }
     connected(true); showError('global-error', notificationNavigationError ? t(notificationNavigationError) : '');
@@ -442,7 +450,7 @@ function messageNode(message, provider, chatID, previousNodes) {
   const node = el('article', `message ${message.role === 'user' ? 'user' : ''} ${message.isError ? 'error' : ''}`);
   node.dataset.messageId = message.id;
   node.dataset.renderSignature = signature;
-  node.append(el('div', 'author', message.role === 'user' ? t('you') : provider === 'openai' ? 'Codex' : 'Claude Code'));
+  node.append(el('div', 'author', message.role === 'user' ? t('you') : providerName(message.provider || provider)));
   const body = el('div', 'message-body');
   if (message.role === 'user') body.textContent = message.text || '';
   else renderMarkdown(body, message.text, { t, chatID, openImage });
@@ -567,7 +575,7 @@ function renderActivityMap(data, visible) {
   if (signature === mapSignature) return;
   mapScene ??= window.TheAllLotMap.mount($('lot-map-scene'), mapPanel.querySelector('.lot-quota'));
   const labels = Object.fromEntries(mapStations.map(id => [id, t('map_' + id)]));
-  mapScene.update({provider: data.provider === 'openai' ? 'Codex' : 'Claude Code',
+  mapScene.update({provider: providerName(data.provider),
     rows: data.activityMap, quota: data.accountQuota, quotaLabel: t('quotaRemaining'), locale: language(), labels, reduceMotion: mapMotion.matches});
   mapSignature = signature;
 }
@@ -708,6 +716,11 @@ function updateComposer() {
   $('stop').hidden = !state.access.writable || !data?.isBusy; $('stop').disabled = !available || !data?.canInterrupt || !!pending;
   $('setup-notice').hidden = !data || data.isReady || data.canResume;
   $('draft').disabled = !data; // Offline drafts remain editable, but can never be submitted/queued.
+  const selector = $('chat-provider');
+  selector.hidden = !state.access.writable || !data?.provider;
+  selector.disabled = !available || !!data?.isBusy || !!pending || !!data?.questions?.length;
+  selector.ariaLabel = t('provider');
+  selector.value = pending?.kind === 'provider' ? pending.request.body.provider : data?.provider || '';
   $('model').hidden = !state.access.writable; $('model').disabled = !state.access.writable || !data || !!pending;
   $('model-notice').hidden = !state.modelNotices.has(state.selected);
   const options = [{ id: '', title: t('defaultModel') }, ...(data?.models || []).filter(model => model.id !== '')];
@@ -830,6 +843,11 @@ $('draft').addEventListener('paste', event => {
 });
 function resizeDraft() { $('draft').style.height = 'auto'; $('draft').style.height = `${Math.min(180, $('draft').scrollHeight)}px`; }
 $('draft').oninput = () => { state.drafts.set(state.selected, $('draft').value); resizeDraft(); updateComposer(); };
+$('chat-provider').onchange = async event => {
+  const id = state.selected, provider = event.target.value;
+  if (!id || !canMutate(id) || state.chats.get(id)?.isBusy) return;
+  await runOperation(id, {kind: 'provider', request: operation(chatPath(id, '/provider'), {bootID: state.bootID, provider, expectedProvider: state.chats.get(id).provider})});
+};
 $('model').onchange = () => {
   if (!state.access.writable) return;
   const data = state.chats.get(state.selected), model = $('model').value;
@@ -853,7 +871,7 @@ $('composer').onsubmit = async event => {
   const kind = data.isBusy ? 'steer' : 'send';
   // A steer belongs to the running task. Model/effort choices remain for the
   // next ordinary turn, and a rejected steer is never retried as a new send.
-  const settings = kind === 'send' ? { model: model || '', reasoningEffort: state.efforts.has(id) ? state.efforts.get(id) : data.reasoningEffort || '' } : { steerToken: data.steerToken };
+  const settings = kind === 'send' ? { provider: data.provider, model: model || '', reasoningEffort: state.efforts.has(id) ? state.efforts.get(id) : data.reasoningEffort || '' } : { steerToken: data.steerToken };
   await runOperation(id, { kind, text, imageIDs: photos.map(photo => photo.id), fileIDs: files.map(file => file.id), request: operation(chatPath(id, '/' + kind), { bootID: state.bootID, text, images: freezePhotoSubmission(photos), files: freezeFileSubmission(files), ...settings }) });
 };
 $('stop').onclick = async () => {

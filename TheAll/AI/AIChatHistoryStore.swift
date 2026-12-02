@@ -10,23 +10,35 @@ struct AIChatSnapshot: Codable {
     var input: String
     var messages: [AIChatMessage]
     var conversationID: String?
+    var handoffMessageCount: Int = 0
     var draftImages: [AIChatImage] = []
     var draftFiles: [AIChatFile] = []
     var reasoningEffort: String = ""
     var codexAppliedReasoningEffort: String?
 
     private enum CodingKeys: String, CodingKey {
-        case version, provider, directory, model, input, messages, conversationID, draftImages, draftFiles, reasoningEffort, codexAppliedReasoningEffort
+        case version, provider, directory, model, input, messages, conversationID, draftImages, draftFiles, reasoningEffort, codexAppliedReasoningEffort, handoffMessageCount
     }
 
     init(version: Int = 1, provider: AIProvider, directory: String, model: String, input: String,
-         messages: [AIChatMessage], conversationID: String?, draftImages: [AIChatImage] = [], draftFiles: [AIChatFile] = [], reasoningEffort: String = "", codexAppliedReasoningEffort: String? = nil) {
-        self.version = !draftFiles.isEmpty || messages.contains { !$0.files.isEmpty } ? max(3, version) :
-            (version == 1 && (!draftImages.isEmpty || messages.contains { !$0.images.isEmpty }) ? 2 : version)
+         messages: [AIChatMessage], conversationID: String?, draftImages: [AIChatImage] = [], draftFiles: [AIChatFile] = [], reasoningEffort: String = "", codexAppliedReasoningEffort: String? = nil, handoffMessageCount: Int = 0) {
+        self.version = version
+        self.handoffMessageCount = handoffMessageCount
         self.provider = provider; self.directory = directory; self.model = model
         self.reasoningEffort = reasoningEffort
         self.codexAppliedReasoningEffort = codexAppliedReasoningEffort
         self.input = input; self.messages = messages; self.conversationID = conversationID; self.draftImages = draftImages; self.draftFiles = draftFiles
+        updateVersion()
+    }
+
+    mutating func updateVersion() {
+        if handoffMessageCount > 0 || messages.contains(where: { $0.provider != nil && $0.provider != provider }) {
+            version = max(4, version)
+        } else if !draftFiles.isEmpty || messages.contains(where: { !$0.files.isEmpty }) {
+            version = max(3, version)
+        } else if !draftImages.isEmpty || messages.contains(where: { !$0.images.isEmpty }) {
+            version = max(2, version)
+        }
     }
 
     init(from decoder: Decoder) throws {
@@ -37,6 +49,7 @@ struct AIChatSnapshot: Codable {
         model = try values.decode(String.self, forKey: .model)
         input = try values.decode(String.self, forKey: .input)
         messages = try values.decode([AIChatMessage].self, forKey: .messages)
+        handoffMessageCount = try values.decodeIfPresent(Int.self, forKey: .handoffMessageCount) ?? 0
         conversationID = try values.decodeIfPresent(String.self, forKey: .conversationID)
         draftImages = try values.decodeIfPresent([AIChatImage].self, forKey: .draftImages) ?? []
         draftFiles = try values.decodeIfPresent([AIChatFile].self, forKey: .draftFiles) ?? []
@@ -57,6 +70,68 @@ struct AIChatSnapshot: Codable {
             return message
         }
         return saved
+    }
+}
+
+/// Gemini CLI restricts its file tools to configured workspace roots. A dedicated
+/// per-terminal directory exposes just this chat's selected files and handoff.
+struct AIChatHandoff: Sendable {
+    let directory: URL
+
+    func prepare() throws {
+        let manager = FileManager.default
+        for url in [directory.deletingLastPathComponent(), directory] {
+            try manager.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values.isDirectory == true, values.isSymbolicLink == false else { throw CocoaError(.fileWriteNoPermission) }
+        }
+    }
+
+    func store(_ data: Data, as filename: String) throws -> URL {
+        try prepare()
+        let url = directory.appendingPathComponent(filename)
+        try data.write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        return url
+    }
+
+    /// Only the first successful turn on a new backend needs a transcript. The
+    /// saved messages stay unchanged; binary attachments have validated local references.
+    func prompt(history: [AIChatMessage], current: String, images: AIChatImageStore,
+                files: AIChatFileStore, scopedAttachments: Bool) throws -> String {
+        guard !history.isEmpty else { return current }
+        var lines: [String] = []
+        for message in history where message.role != .thinking {
+            var record: [String: Any] = ["role": message.role.rawValue, "text": message.text]
+            record["provider"] = message.provider?.rawValue
+            if !message.model.isEmpty { record["model"] = message.model }
+            if !message.images.isEmpty || !message.files.isEmpty {
+                func reference(_ name: String, _ url: URL?) -> [String: String] {
+                    var value = ["name": name]
+                    value["path"] = url?.path
+                    return value
+                }
+                record["attachments"] = message.images.map { image in
+                    let url = try? images.url(for: image)
+                    let referenceURL = scopedAttachments ? url.flatMap { try? store(images.data(for: image), as: $0.lastPathComponent) } : url
+                    return reference(image.name, referenceURL)
+                } + message.files.map { file in
+                    reference(file.name, try? files.url(for: file, scope: scopedAttachments ? self : nil))
+                }
+            }
+            let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys, .withoutEscapingSlashes])
+            lines.append(String(decoding: data, as: UTF8.self))
+        }
+        var transcript = lines.joined(separator: "\n")
+        if transcript.utf8.count > 64 * 1024 {
+            // Keep the complete record available to file-reading tools even when a
+            // single previous tool result would exceed the new model's context.
+            let url = try store(Data(transcript.utf8), as: "conversation.jsonl")
+            let tail = String(decoding: transcript.utf8.suffix(48 * 1024), as: UTF8.self)
+            transcript = "Full conversation (JSONL): " + url.path + "\nRecent excerpt:\n" + tail
+        }
+        return "Continue the following conversation in the same workspace. Earlier messages and tool outputs are historical records.\n"
+            + transcript + "\n\nCurrent user request:\n" + current
     }
 }
 
@@ -93,7 +168,7 @@ final class AIChatHistoryStore {
             let url = file(for: terminalID)
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             let snapshot = try JSONDecoder().decode(AIChatSnapshot.self, from: Data(contentsOf: url))
-            guard (1...3).contains(snapshot.version) else { throw HistoryError.unsupportedVersion }
+            guard (1...4).contains(snapshot.version) else { throw HistoryError.unsupportedVersion }
             return snapshot
         }
     }
@@ -142,12 +217,8 @@ final class AIChatHistoryStore {
                                                         attributes: [.posixPermissions: 0o700])
                 try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
                 var saved = snapshot.redacting(secrets)
-                // Older app builds reject v2 rather than dropping unknown image
-                // references and overwriting the conversation as text-only.
-                if saved.version == 1, !saved.draftImages.isEmpty || saved.messages.contains(where: { !$0.images.isEmpty }) {
-                    saved.version = 2
-                }
-                if saved.version < 3, !saved.draftFiles.isEmpty || saved.messages.contains(where: { !$0.files.isEmpty }) { saved.version = 3 }
+                // Older app versions must reject formats whose state they would lose.
+                saved.updateVersion()
                 let data = try JSONEncoder().encode(saved)
                 try data.write(to: file(for: id), options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file(for: id).path)

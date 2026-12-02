@@ -150,6 +150,11 @@ h3 { font-size:13px; margin:20px 0 10px; }
 
 /* Dialogs and menus */
 dialog { background:var(--canvas); color:var(--text); border:1px solid var(--border-strong); border-radius:16px; box-shadow:0 20px 80px #0007; width:min(560px,calc(100vw - 48px)); max-height:calc(100vh - 48px); padding:24px; overflow:auto; -webkit-app-region:no-drag; }
+#release-highlights { width:min(360px,calc(100vw - 48px)); }
+#release-highlights h2 { margin:0; font-size:18px; }
+#release-items { margin:12px 0 0; padding-inline-start:20px; line-height:1.5; }
+#release-items li + li { margin-top:5px; }
+#release-highlights .dialog-buttons { margin-top:16px; }
 dialog::backdrop { background:#0006; }
 dialog input { display:block; width:100%; margin-top:8px; }
 .dialog-buttons { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin-top:24px; }

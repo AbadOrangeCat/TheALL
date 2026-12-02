@@ -15,6 +15,29 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertNotNil(store.workspaces[0].selectedTabId)
     }
 
+    func testNewWorkspaceActionCreatesOneTabInheritingFocusedDirectory() throws {
+        let workspaceKey = "test-\(UUID())"
+        let pwdKey = "test-\(UUID())"
+        defer {
+            UserDefaults.standard.removeObject(forKey: workspaceKey)
+            UserDefaults.standard.removeObject(forKey: pwdKey)
+        }
+        let store = WorkspaceStore(persistenceKey: workspaceKey)
+        let directories = TerminalPwdStore(persistenceKey: pwdKey)
+        store.createWorkspace(name: "project")
+        let source = try XCTUnwrap(store.selectedWorkspace)
+        let tab = try XCTUnwrap(store.addTab(to: source.id))
+        directories.setPwd("/tmp/project", for: tab.terminalId)
+
+        store.createWorkspace(inheritingDirectoryFrom: directories)
+
+        XCTAssertEqual(store.workspaces.map(\.name), ["project", "workspace 2"])
+        let created = try XCTUnwrap(store.workspaces.last)
+        XCTAssertEqual(created.tabs.count, 1)
+        let terminal = try XCTUnwrap(created.selectedTab?.focusedTerminalId)
+        XCTAssertEqual(directories.pwd(for: terminal), "/tmp/project")
+    }
+
     func testSelectWorkspace() {
         let store = WorkspaceStore(persistenceKey: "test-\(UUID())")
         store.createWorkspace(name: "alpha")

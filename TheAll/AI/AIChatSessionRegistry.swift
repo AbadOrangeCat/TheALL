@@ -65,7 +65,7 @@ final class AIChatSessionRegistry {
         }
         session.onActivityChanged = { [weak self, weak session] activity in
             guard let self, let session, self.sessions[id] === session, self.contains(id) else { return }
-            let agent: HookMessage.Agent = session.chat?.provider == .openai ? .codex : .claude
+            guard let agent = session.chat?.provider.statusAgent else { return }
             self.statuses?.record(activity, terminalId: id, agent: agent)
         }
         sessions[id] = session
@@ -114,4 +114,14 @@ final class TheAllRuntime {
                                            titles: titles, statuses: statuses)
     lazy var mobile = MobileAccessController(registry: chats)
     private init() {}
+}
+
+extension AIProvider {
+    var statusAgent: HookMessage.Agent {
+        switch self {
+        case .claude: .claude
+        case .openai: .codex
+        case .gemini: .gemini
+        }
+    }
 }

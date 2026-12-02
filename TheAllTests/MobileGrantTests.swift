@@ -136,7 +136,7 @@ final class MobileGrantTests: XCTestCase {
         let f = try fixture()
         for scope in [nil, f.firstWorkspace] {
             let readOnly = device(.init(workspaceID: scope, writable: false))
-            for path in ["/api/chats", "/api/chats/\(f.first)/send", "/api/chats/\(f.first)/answer", "/api/chats/\(f.first)/interrupt"] {
+            for path in ["/api/chats", "/api/chats/\(f.first)/send", "/api/chats/\(f.first)/answer", "/api/chats/\(f.first)/interrupt", "/api/chats/\(f.first)/provider"] {
                 let response = await f.api.handle(try request(path, body: body(f.api, extra: ["provider": "claude", "text": "Forbidden"])),
                     device: readOnly, stillAuthorized: { true })
                 XCTAssertEqual(response.status, 403, path)
@@ -148,7 +148,7 @@ final class MobileGrantTests: XCTestCase {
 
     @MainActor func testScopedWritesCannotTargetOtherWorkspaceOrCreateWorkspace() async throws {
         let f = try fixture(), scoped = device(.init(workspaceID: f.firstWorkspace))
-        for action in ["send", "answer", "interrupt"] {
+        for action in ["send", "answer", "interrupt", "provider"] {
             let response = await f.api.handle(try request("/api/chats/\(f.second)/\(action)", body: body(f.api, extra: ["text": "Forbidden"])),
                 device: scoped, stillAuthorized: { true })
             XCTAssertEqual(response.status, 403)
@@ -167,6 +167,30 @@ final class MobileGrantTests: XCTestCase {
         XCTAssertEqual(f.registry.workspaces.workspaces[0].tabs.count, 2)
         XCTAssertEqual(f.registry.workspaces.workspaces[1].tabs.count, 1)
         for session in f.registry.sessions.values { session.back() }
+    }
+
+    @MainActor func testProviderSwitchChecksCurrentProviderAndRetryIsIdempotent() async throws {
+        let f = try fixture(), scoped = device(.init(workspaceID: f.firstWorkspace))
+        let session = try XCTUnwrap(f.registry.session(for: f.first))
+        defer { session.back() }
+        let original = try XCTUnwrap(session.chat)
+        let change = try request("/api/chats/\(f.first)/provider", body: body(f.api, extra: [
+            "provider": "gemini", "expectedProvider": "claude"
+        ]))
+        let response = await f.api.handle(change, device: scoped, stillAuthorized: { true })
+        XCTAssertEqual(response.status, 200)
+        let switched = try XCTUnwrap(session.chat)
+        XCTAssertEqual(switched.provider, .gemini)
+        XCTAssertEqual(switched.messages.map(\.id), original.messages.map(\.id))
+        let retry = await f.api.handle(change, device: scoped, stillAuthorized: { true })
+        XCTAssertEqual(retry.body, response.body)
+        XCTAssertTrue(session.chat === switched)
+        let staleSend = try request("/api/chats/\(f.first)/send", body: body(f.api, extra: [
+            "text": "Claude-only draft", "provider": "claude"
+        ]))
+        let rejected = await f.api.handle(staleSend, device: scoped, stillAuthorized: { true })
+        XCTAssertEqual(rejected.status, 409)
+        XCTAssertFalse(switched.messages.contains { $0.text == "Claude-only draft" })
     }
 
     @MainActor func testAcceptedReceiptCannotBypassDowngradeMoveOrRevocation() async throws {

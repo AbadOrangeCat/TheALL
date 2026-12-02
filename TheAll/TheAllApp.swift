@@ -6,6 +6,7 @@ struct TheAllApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var themeManager: ThemeManager
     @State private var languageStore: LanguageStore
+    private let releaseHighlights: ReleaseHighlights
 
     init() {
         // Settings must migrate before any store reads the new namespace.
@@ -18,6 +19,10 @@ struct TheAllApp: App {
             alert.runModal()
             exit(EXIT_FAILURE)
         }
+        // Sample before WorkspaceStore creates the default workspace on a fresh installation.
+        let defaults = UserDefaults.standard
+        releaseHighlights = ReleaseHighlights(version: UpdateStore.shared.currentVersion, defaults: defaults,
+            hasPreviousWorkspaces: defaults.object(forKey: WorkspaceStore.defaultPersistenceKey) != nil)
         _themeManager = State(initialValue: ThemeManager())
         _languageStore = State(initialValue: LanguageStore.shared)
         // Disable macOS native NSWindow auto-tabbing. theall renders its own
@@ -35,7 +40,7 @@ struct TheAllApp: App {
 
         return WindowGroup(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "TheAll") {
             if GhosttyBridge.shared.isInitialized {
-                ContentView()
+                ContentView(releaseHighlights: releaseHighlights)
                     .environment(themeManager)
                     .environment(languageStore)
                     .environment(\.locale, languageStore.locale)
@@ -62,7 +67,8 @@ struct TheAllApp: App {
             // ── File ──────────────────────────────────────────────────
             CommandGroup(replacing: .newItem) {
                 Button(String(localized: L10n.Menu.newWorkspace.withLocale(LanguageStore.shared.locale))) {
-                    post(.theAllBeginCreateWorkspace)
+                    let runtime = TheAllRuntime.shared
+                    runtime.workspaces.createWorkspace(inheritingDirectoryFrom: runtime.directories)
                 }
                 .keyboardShortcut("n", modifiers: .command)
             }

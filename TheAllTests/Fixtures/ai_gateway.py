@@ -22,6 +22,8 @@ def image_summaries(value):
             url = value['image_url']
             if url.startswith('data:image/') and ';base64,' in url:
                 encoded = url.split(';base64,', 1)[1]
+        elif isinstance(value.get('inlineData'), dict):
+            encoded = value['inlineData'].get('data')
         if encoded:
             data = base64.b64decode(encoded, validate=True)
             images.append({'sha256': hashlib.sha256(data).hexdigest(), 'size': len(data)})
@@ -43,6 +45,27 @@ class Gateway(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
         path = urlsplit(self.path).path
+        if path.endswith((':streamGenerateContent', ':generateContent')):
+            model = path.split('/models/')[-1].split(':')[0]
+            contents = body.get('contents', [])
+            with (root / 'requests.jsonl').open('a') as output:
+                output.write(json.dumps({'model': model, 'count': len(contents), 'images': image_summaries(contents),
+                                         'receivedContext': 'remember cobalt' in json.dumps(contents),
+                                         'readFixtureFile': 'brass-file-contents' in json.dumps(contents)}) + '\n')
+            parts = [{'text': 'Local Gemini reply'}]
+            read_path = root / 'gemini-read-path'
+            if read_path.exists() and not (root / 'gemini-read-requested').exists():
+                (root / 'gemini-read-requested').touch()
+                parts = [{'functionCall': {'name': 'read_file', 'args': {'file_path': read_path.read_text()}}}]
+            chunk = {'candidates': [{'content': {'role': 'model', 'parts': parts},
+                                     'finishReason': 'STOP'}], 'usageMetadata': {'totalTokenCount': 20}}
+            streaming = path.endswith(':streamGenerateContent')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream' if streaming else 'application/json')
+            self.end_headers()
+            data = json.dumps(chunk)
+            self.wfile.write(('data: ' + data + '\n\n' if streaming else data).encode())
+            return
         if 'count_tokens' in path:
             self.send_response(200)
             self.end_headers()

@@ -140,11 +140,54 @@ final class AITerminalPaneView: NSView {
     }
 }
 
+struct AIProviderMenu: View {
+    let session: AITerminalSession
+    let chat: AIChatSession
+    @State private var editor: AITerminalSession?
+
+    var body: some View {
+        Menu {
+            ForEach(AIProvider.allCases) { provider in
+                Button {
+                    do {
+                        if try !session.switchProvider(to: provider) {
+                            editor = session.connectionEditor(for: provider)
+                        }
+                    } catch { chat.errorMessage = error.localizedDescription }
+                } label: {
+                    if provider == chat.provider { Label(provider.title, systemImage: "checkmark") }
+                    else { Text(provider.title) }
+                }
+            }
+        } label: {
+            Label(chat.provider.tool, systemImage: "sparkles").font(Font(DT.Font.title))
+        }
+        .fixedSize()
+        .accessibilityIdentifier("chat-provider")
+        .sheet(isPresented: Binding(get: { editor != nil }, set: { if !$0 { editor = nil } })) {
+            if let editor {
+                AIConnectionForm(session: editor, onChooseDirectory: {}, onRestore: { _ in }, onForget: {},
+                    onCancelSwitch: { self.editor = nil })
+                    .frame(minWidth: 440, minHeight: 520)
+                    .onAppear {
+                        editor.onLaunch = { [weak editor] _ in
+                            guard let target = editor?.provider else { return }
+                            do { _ = try session.switchProvider(to: target) }
+                            catch { chat.errorMessage = error.localizedDescription }
+                            self.editor = nil
+                        }
+                    }
+            }
+        }
+    }
+}
+
 private struct AIConnectionForm: View {
     @Bindable var session: AITerminalSession
     let onChooseDirectory: () -> Void
     let onRestore: (AIChatLegacyConversation) -> Void
     let onForget: () -> Void
+    var onCancelSwitch: (() -> Void)? = nil
     @State private var pasteSummary: String?
     @State private var pasteWarning: String?
     private var theme: AppTheme { session.theme }
@@ -205,10 +248,12 @@ private struct AIConnectionForm: View {
                     }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color(nsColor: theme.accent))
-                    Button(action: onChooseDirectory) {
-                        Label(session.directory, systemImage: "folder")
-                            .font(.caption).lineLimit(2).truncationMode(.middle)
-                    }.buttonStyle(.borderless).help(L10n.string("ai.directory.choose"))
+                    if onCancelSwitch == nil {
+                        Button(action: onChooseDirectory) {
+                            Label(session.directory, systemImage: "folder")
+                                .font(.caption).lineLimit(2).truncationMode(.middle)
+                        }.buttonStyle(.borderless).help(L10n.string("ai.directory.choose"))
+                    }
                     if let provider = session.provider {
                         connectionFields(provider)
                     } else {
@@ -221,7 +266,7 @@ private struct AIConnectionForm: View {
                                 HStack(spacing: 0) {
                                     Button { session.choose(provider) } label: {
                                         HStack(spacing: 14) {
-                                            Image(systemName: provider == .claude ? "sparkle" : "command")
+                                            Image(systemName: provider == .openai ? "command" : "sparkles")
                                                 .font(.system(size: 22)).frame(width: 28)
                                             VStack(alignment: .leading, spacing: 4) {
                                                 Text(provider.title).font(.headline)
@@ -255,7 +300,7 @@ private struct AIConnectionForm: View {
                     if let error = session.historyError {
                         Text(error).font(.callout).foregroundStyle(Color(nsColor: theme.danger))
                     }
-                    if session.provider != .openai {
+                    if onCancelSwitch == nil, session.provider == nil || session.provider == .claude {
                         AILegacyHistoryButton(session: session, onRestore: onRestore)
                     }
                 }
@@ -272,7 +317,9 @@ private struct AIConnectionForm: View {
     }
 
     @ViewBuilder private func connectionFields(_ provider: AIProvider) -> some View {
-        Button { session.back() } label: { Label(text("back"), systemImage: "chevron.left") }
+        Button { if let onCancelSwitch { onCancelSwitch() } else { session.back() } } label: {
+            Label(text(onCancelSwitch == nil ? "back" : "cancel"), systemImage: "chevron.left")
+        }
             .buttonStyle(.plain).foregroundStyle(Color(nsColor: theme.textSecondary))
         Text(provider.tool).font(.system(size: 24, weight: .semibold))
         Text(text(session.hasSavedConnection ? "saved" : "configure"))
@@ -302,7 +349,7 @@ private struct AIConnectionForm: View {
                 Text(text("url")).font(.callout.weight(.medium))
                 TextField(provider.defaultBaseURL, text: pasteAware(\.baseURL, provider: provider)).textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Base URL")
-                Text(text(provider == .claude ? "claude.urlHint" : "openai.urlHint"))
+                Text(text(provider.rawValue + ".urlHint"))
                     .font(.caption).foregroundStyle(Color(nsColor: theme.textSecondary))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -324,7 +371,9 @@ private struct AIConnectionForm: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(session.draft.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Spacer(minLength: 8)
-            Button(text("forget"), role: .destructive, action: onForget).buttonStyle(.borderless)
+            if onCancelSwitch == nil {
+                Button(text("forget"), role: .destructive, action: onForget).buttonStyle(.borderless)
+            }
         }
     }
 }

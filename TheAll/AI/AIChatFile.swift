@@ -80,9 +80,11 @@ final class AIChatFileStore: @unchecked Sendable {
         return data
     }
 
-    func url(for file: AIChatFile) throws -> URL {
-        _ = try data(for: file)
-        return try fileURL(file)
+    func url(for file: AIChatFile, scope: AIChatHandoff? = nil) throws -> URL {
+        let bytes = try data(for: file)
+        let url = try fileURL(file)
+        if let scope { return try scope.store(bytes, as: url.lastPathComponent) }
+        return url
     }
 
     /// Remove only a caller-owned import that has never been submitted or saved.
@@ -97,11 +99,11 @@ final class AIChatFileStore: @unchecked Sendable {
         guard files.reduce(0, { $0 + $1.byteCount }) <= maximumTotalBytes else { throw FileError.totalTooLarge }
     }
 
-    func prompt(_ text: String, files: [AIChatFile]) throws -> String {
+    func prompt(_ text: String, files: [AIChatFile], scope: AIChatHandoff? = nil) throws -> String {
         guard !files.isEmpty else { return text }
         try Self.validate(files)
         let references = try files.map { file -> [String: Any] in
-            ["name": file.name, "path": try url(for: file).path, "bytes": file.byteCount]
+            ["name": file.name, "path": try url(for: file, scope: scope).path, "bytes": file.byteCount]
         }
         let data = try JSONSerialization.data(withJSONObject: references, options: [.sortedKeys])
         let json = String(decoding: data, as: UTF8.self)

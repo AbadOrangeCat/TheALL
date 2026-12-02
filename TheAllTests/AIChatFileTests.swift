@@ -54,7 +54,8 @@ final class AIChatFileTests: XCTestCase {
         let chat = AIChatSession(provider: provider, model: "model-a", directory: "/tmp", transport: pipe,
             imageStore: AIChatImageStore(directory: store.directory.deletingLastPathComponent().appendingPathComponent("Images")), fileStore: store)
         chat.start(AILaunchConfiguration(command: "fixture", environment: [:], executable: "/usr/bin/true"))
-        pipe.respond()
+        pipe.respond(provider == .gemini ? ["protocolVersion": 1] : [:])
+        if provider == .gemini { pipe.respond(); pipe.respond(["sessionId": "file-acp", "models": ["currentModelId": "model-a"]]) }
         if provider == .openai { pipe.respond(["data": []]); pipe.respond(["thread": ["id": "file-thread"]]) }
         XCTAssertTrue(chat.isReady)
         return (chat, pipe)
@@ -169,7 +170,7 @@ final class AIChatFileTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
     }
 
-    @MainActor func testBothProvidersSendFileOnlyAsQuotedLocalPathsWithoutPollutingHistory() async throws {
+    @MainActor func testAllProvidersSendFileOnlyAsQuotedLocalPathsWithoutPollutingHistory() async throws {
         for provider in AIProvider.allCases {
             for text in ["", "Inspect this file"] {
                 let store = AIChatFileStore(directory: try root().appendingPathComponent("Files"))
@@ -179,21 +180,23 @@ final class AIChatFileTests: XCTestCase {
                 chat.input = text; chat.draftFiles = [file]
                 XCTAssertTrue(chat.canSend); XCTAssertTrue(chat.needsConfirmClose)
                 chat.send()
-                try await eventually { pipe.sent.contains { $0["type"] as? String == "user" || $0["method"] as? String == "turn/start" } }
+                try await eventually { pipe.sent.contains { $0["type"] as? String == "user" || ["turn/start", "session/prompt"].contains($0["method"] as? String ?? "") } }
                 let prompt: String
                 if provider == .claude {
                     let message = try XCTUnwrap(pipe.sent.last?["message"] as? [String: Any])
                     prompt = try XCTUnwrap(message["content"] as? String)
                 } else {
                     let params = try XCTUnwrap(pipe.sent.last?["params"] as? [String: Any])
-                    let input = try XCTUnwrap(params["input"] as? [[String: Any]])
+                    let input = try XCTUnwrap(params[provider == .gemini ? "prompt" : "input"] as? [[String: Any]])
                     XCTAssertEqual(input.count, 1); XCTAssertEqual(input[0]["type"] as? String, "text")
                     prompt = try XCTUnwrap(input[0]["text"] as? String)
                 }
                 let json = try XCTUnwrap(prompt.components(separatedBy: "\n").last).data(using: .utf8)!
                 let references = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [[String: Any]])
                 XCTAssertEqual(references[0]["name"] as? String, file.name)
-                XCTAssertEqual(references[0]["path"] as? String, try store.url(for: file).path)
+                let path = try XCTUnwrap(references[0]["path"] as? String)
+                if provider == .gemini { XCTAssertTrue(path.contains("/Handoffs/")) }
+                else { XCTAssertEqual(path, try store.url(for: file).path) }
                 XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: references[0]["path"] as! String)), Data("document".utf8))
                 XCTAssertEqual(chat.visibleMessages.last?.text, text)
                 XCTAssertEqual(chat.visibleMessages.last?.files, [file])

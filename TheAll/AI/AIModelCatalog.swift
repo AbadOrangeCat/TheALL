@@ -141,15 +141,22 @@ final class AIModelCatalog: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         let connection = try connection.validated(for: provider)
         var base = connection.baseURL
         if provider == .claude, !base.hasSuffix("/v1") { base += "/v1" }
+        if provider == .gemini { base += "/v1beta" }
         guard var components = URLComponents(string: base + "/models") else { throw AIConnectionError.invalidURL }
         if provider == .claude {
             components.queryItems = [URLQueryItem(name: "limit", value: "100")]
             if let after { components.queryItems?.append(URLQueryItem(name: "after_id", value: after)) }
         }
+        if provider == .gemini {
+            components.queryItems = [URLQueryItem(name: "pageSize", value: "100")]
+            if let after { components.queryItems?.append(URLQueryItem(name: "pageToken", value: after)) }
+        }
         guard let url = components.url else { throw AIConnectionError.invalidURL }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if provider == .openai || connection.useBearerToken {
+        if provider == .gemini {
+            request.setValue(connection.apiKey, forHTTPHeaderField: "x-goog-api-key")
+        } else if provider == .openai || connection.useBearerToken {
             request.setValue("Bearer " + connection.apiKey, forHTTPHeaderField: "Authorization")
         } else {
             request.setValue(connection.apiKey, forHTTPHeaderField: "x-api-key")
@@ -192,6 +199,37 @@ final class AIModelCatalog: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         let last_id: String?
     }
 
+    private struct GeminiPage: Decodable {
+        struct Model: Decodable {
+            let name: String
+            let displayName: String?
+            let supportedGenerationMethods: [String]
+        }
+        let models: [Model]?
+        let nextPageToken: String?
+    }
+
+    static func decodePage(_ data: Data, provider: AIProvider) throws -> (models: [AIModelOption], next: String?) {
+        let decoder = JSONDecoder()
+        if provider == .gemini {
+            let page = try decoder.decode(GeminiPage.self, from: data)
+            let models = (page.models ?? []).compactMap { model -> AIModelOption? in
+                guard model.supportedGenerationMethods.contains("generateContent"), model.name.hasPrefix("models/") else { return nil }
+                let id = String(model.name.dropFirst("models/".count))
+                return AIModelOption(id: id, title: model.displayName ?? id)
+            }
+            return (models, page.nextPageToken.flatMap { $0.isEmpty ? nil : $0 })
+        }
+        let page = try decoder.decode(Page.self, from: data)
+        let models = page.data.map { model in
+            AIModelOption(id: model.id, title: model.display_name ?? model.id,
+                          reasoningEfforts: model.capabilities?.effort?.levels ?? [], line: provider == .claude ? model.line : nil)
+        }
+        guard provider == .claude, page.has_more == true else { return (models, nil) }
+        guard let next = page.last_id, !next.isEmpty else { throw CatalogError.invalidResponse }
+        return (models, next)
+    }
+
     enum CatalogError: LocalizedError {
         case http(Int), invalidResponse
         var errorDescription: String? {
@@ -218,18 +256,14 @@ final class AIModelCatalog: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
             let (data, response) = try await session.data(for: request)
             guard let response = response as? HTTPURLResponse else { throw CatalogError.invalidResponse }
             guard (200..<300).contains(response.statusCode) else { throw CatalogError.http(response.statusCode) }
-            guard data.count <= 5_000_000, let page = try? JSONDecoder().decode(Page.self, from: data) else {
+            guard data.count <= 5_000_000, let page = try? Self.decodePage(data, provider: provider) else {
                 throw CatalogError.invalidResponse
             }
-            for model in page.data where !model.id.isEmpty && !model.id.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) {
-                models[model.id] = AIModelOption(id: model.id, title: model.display_name ?? model.id, reasoningEfforts: model.capabilities?.effort?.levels ?? [], line: provider == .claude ? model.line : nil)
+            for model in page.models where !model.id.isEmpty && !model.id.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) {
+                models[model.id] = model
             }
-            if provider == .openai || page.has_more != true {
-                return AIModelOption.ordered(Array(models.values))
-            }
-            guard let next = page.last_id, !next.isEmpty, seenCursors.insert(next).inserted else {
-                throw CatalogError.invalidResponse
-            }
+            guard let next = page.next else { return AIModelOption.ordered(Array(models.values)) }
+            guard seenCursors.insert(next).inserted else { throw CatalogError.invalidResponse }
             cursor = next
         }
         throw CatalogError.invalidResponse

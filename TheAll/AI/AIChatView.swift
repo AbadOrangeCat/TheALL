@@ -168,8 +168,8 @@ struct AIChatView: View {
 
     private var header: some View {
         HStack {
-            Label(session.provider?.tool ?? "AI", systemImage: "sparkles")
-                .font(Font(DT.Font.title))
+            AIProviderMenu(session: session, chat: chat)
+                .disabled(presentation.importingPhotos || chat.hasPendingWorkForUpdate)
             Spacer(minLength: 8)
             Button(action: onEdit) {
                 Label(L10n.string("ai.settings"), systemImage: "slider.horizontal.3")
@@ -873,7 +873,7 @@ final class AIChatNativePane: NSView {
             case .message(let message):
                 content = .message(AIChatMessageRow(message: message,
                     showsDivider: message.role == .user && !message.isSteering && message.id != firstID,
-                    providerTitle: session.provider?.tool ?? "AI", directory: chat.directory,
+                    providerTitle: (message.provider ?? chat.provider).tool, directory: chat.directory,
                     theme: session.theme, locale: session.locale, imageStore: chat.imageStore, fileStore: chat.fileStore,
                     isActive: activeID == message.id, expanded: expansion(for: message).wrappedValue,
                     onExpansionChange: { [weak self] in self?.expansion(for: message).wrappedValue = $0 },

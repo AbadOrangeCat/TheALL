@@ -34,6 +34,141 @@ final class AIChatTests: XCTestCase {
         scroll.scrollWheel(with: event)
     }
 
+    @MainActor func testHandoffSurvivesReopenAndSwitchingBackToCodex() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AIChatHistoryStore(directory: root)
+        let id = UUID()
+        let first = AIChatSnapshot(provider: .openai, directory: root.path, model: "old-model", input: "continue with Claude",
+            messages: [.init(id: "initial", role: .user, text: "remember cobalt"),
+                       .init(id: "thinking", role: .thinking, text: "private provider thought")], conversationID: "old-codex")
+        func make(_ provider: AIProvider, _ old: AIChatSnapshot) -> (AIChatSession, Transport) {
+            let pipe = Transport()
+            let chat = AIChatSession(provider: provider, model: "model-a", directory: "/", transport: pipe, restoring: old,
+                                     imageStore: store.imageStore, fileStore: store.fileStore, terminalID: id)
+            chat.start(configuration)
+            return (chat, pipe)
+        }
+        func waitForPrompt(_ pipe: Transport, _ method: String) throws -> [String: Any] {
+            let deadline = Date().addingTimeInterval(3)
+            while pipe.sent.last?["type"] as? String != method, pipe.sent.last?["method"] as? String != method, Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            let request = try XCTUnwrap(pipe.sent.last)
+            XCTAssertEqual(request["method"] as? String ?? request["type"] as? String, method)
+            return request
+        }
+
+        let (claude, anthropic) = make(.claude, first)
+        XCTAssertFalse(anthropic.launch?.arguments.contains("old-codex") ?? true)
+        anthropic.respond()
+        claude.send()
+        let c = try waitForPrompt(anthropic, "user")
+        let ctext = try XCTUnwrap((c["message"] as? [String: Any])?["content"] as? String)
+        XCTAssertTrue(ctext.contains("remember cobalt"))
+        XCTAssertFalse(ctext.contains("private provider thought"))
+        anthropic.emit(["type": "result", "session_id": "claude-session", "result": "Claude chose bronze", "is_error": false])
+        claude.input = "continue with Gemini"
+        let (gemini, google) = make(.gemini, claude.snapshot)
+        claude.stop()
+        google.respond(["protocolVersion": 1]); google.respond()
+        XCTAssertEqual(google.sent.last?["method"] as? String, "session/new")
+        google.respond(["sessionId": "google-session", "models": ["currentModelId": "model-a"]])
+        // Quit after the native session opens but before sending the handoff.
+        XCTAssertEqual(gemini.snapshot.version, 4)
+        store.save(gemini.snapshot, for: id) { _ in }; store.flush(); gemini.stop()
+        let (reopened, resumed) = make(.gemini, try XCTUnwrap(store.load(for: id)))
+        resumed.respond(["protocolVersion": 1]); resumed.respond()
+        XCTAssertEqual(resumed.sent.last?["method"] as? String, "session/load")
+        resumed.respond(["models": ["currentModelId": "model-a"]])
+        reopened.send()
+        let g = try waitForPrompt(resumed, "session/prompt")
+        let gp = try XCTUnwrap((g["params"] as? [String: Any])?["prompt"] as? [[String: Any]])
+        let gtext = try XCTUnwrap(gp.first?["text"] as? String)
+        XCTAssertTrue(gtext.contains("remember cobalt") && gtext.contains("Claude chose bronze"))
+        let gID = try XCTUnwrap(g["id"] as? String)
+        resumed.emit(["id": gID, "error": ["message": "offline rejection"]])
+        XCTAssertEqual(reopened.input, "continue with Gemini")
+        XCTAssertGreaterThan(reopened.snapshot.handoffMessageCount, 0)
+        reopened.input = "retry transmission"
+        reopened.send()
+        let deadline = Date().addingTimeInterval(3)
+        while resumed.sent.last?["id"] as? String == gID, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        resumed.emit(["method": "session/update", "params": ["sessionId": "google-session",
+            "update": ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "Gemini chose copper"]]]])
+        resumed.respond(["stopReason": "end_turn"])
+        XCTAssertEqual(reopened.snapshot.handoffMessageCount, 0)
+        XCTAssertEqual(reopened.messages.last?.provider, .gemini)
+        XCTAssertFalse(reopened.messages.contains { $0.text.contains("Current user request:") })
+        reopened.input = "back to Codex"
+        let (codex, openai) = make(.openai, reopened.snapshot)
+        reopened.stop()
+        openai.respond(); openai.respond(["data": []])
+        XCTAssertEqual(openai.sent.last?["method"] as? String, "thread/start")
+        openai.respond(["thread": ["id": "fresh-codex"]])
+        codex.send()
+        let o = try waitForPrompt(openai, "turn/start")
+        let op = try XCTUnwrap((o["params"] as? [String: Any])?["input"] as? [[String: Any]])
+        let otext = try XCTUnwrap(op.first?["text"] as? String)
+        for text in ["remember cobalt", "Claude chose bronze", "Gemini chose copper", "back to Codex"] {
+            XCTAssertTrue(otext.contains(text), text)
+        }
+        codex.stop()
+    }
+
+    @MainActor func testGeminiReadsAttachmentFromPreviousProviderWithInstalledCLI() throws {
+        guard let binary = AILaunchConfiguration.resolveCLI(.gemini) else { throw XCTSkip("Install Gemini CLI for local gateway integration coverage") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cwd = root.appendingPathComponent("workspace")
+        try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/ai_gateway.py")
+        server.arguments = [fixture.path, root.path]
+        try server.run()
+        defer { server.terminate(); server.waitUntilExit() }
+        func wait(_ seconds: Double, until condition: () -> Bool) {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !condition(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+        }
+        let portFile = root.appendingPathComponent("port")
+        wait(5) { FileManager.default.fileExists(atPath: portFile.path) }
+        let port = try String(contentsOf: portFile, encoding: .utf8)
+        let connection = AIConnection(apiKey: "offline-test-key", baseURL: "http://127.0.0.1:" + port, model: "gemini-2.5-flash")
+        var config = try AILaunchConfiguration.make(provider: .gemini, connection: connection, executable: binary)
+        config.environment["HOME"] = root.path
+        config.environment["GEMINI_CLI_HOME"] = root.appendingPathComponent("gemini").path
+        config.environment["GEMINI_TELEMETRY_ENABLED"] = "false"
+        let store = AIChatHistoryStore(directory: root.appendingPathComponent("history"))
+        let file = try store.fileStore.importFile(data: Data("brass-file-contents".utf8), name: "example.txt")
+        let previous = AIChatSnapshot(provider: .claude, directory: cwd.path, model: "previous", input: "Read my earlier file",
+                                      messages: [.init(id: "u", role: .user, text: "remember cobalt", files: [file])], conversationID: "anthropic-only")
+        let terminal = UUID()
+        let chat = AIChatSession(provider: .gemini, model: connection.model, directory: cwd.path, restoring: previous,
+                                 imageStore: store.imageStore, fileStore: store.fileStore, terminalID: terminal)
+        defer { chat.stop() }
+        chat.start(config)
+        wait(30) { chat.isReady || chat.errorMessage != nil }
+        XCTAssertTrue(chat.isReady, chat.errorMessage ?? "Gemini did not start")
+        guard chat.isReady else { return }
+        let filename = try store.fileStore.url(for: file).lastPathComponent
+        let scoped = store.directory.appendingPathComponent("Handoffs").appendingPathComponent(terminal.uuidString).appendingPathComponent(filename)
+        try scoped.path.write(to: root.appendingPathComponent("gemini-read-path"), atomically: true, encoding: .utf8)
+        chat.send()
+        wait(30) { !chat.isBusy || !chat.approvals.isEmpty }
+        if let approval = chat.approvals.first { XCTAssertTrue(chat.answerApproval(approval.id, allow: true)) }
+        wait(30) { !chat.isBusy }
+        XCTAssertNil(chat.errorMessage)
+        XCTAssertEqual(chat.messages.last?.text, "Local Gemini reply")
+        let requests = try String(contentsOf: root.appendingPathComponent("requests.jsonl"), encoding: .utf8)
+        let entries = try requests.split(separator: "\n").map { try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]) }
+        XCTAssertEqual(entries.first?["receivedContext"] as? Bool, true)
+        XCTAssertEqual(entries.last?["readFixtureFile"] as? Bool, true)
+    }
+
     func testClaudeSwitchKeepsProcessConversationAndUnsentDraft() {
         let pipe = Transport()
         let chat = AIChatSession(provider: .claude, model: "startup-model", directory: "/tmp", transport: pipe)
@@ -358,17 +493,22 @@ final class AIChatTests: XCTestCase {
         for provider in AIProvider.allCases {
             let pipe = Transport()
             let chat = AIChatSession(provider: provider, model: "model-a", directory: "/tmp", transport: pipe)
-            chat.start(configuration); pipe.respond()
-            if provider == .openai { pipe.respond(["data": []]); pipe.respond(["thread": ["id": "original"]]) }
+            chat.start(configuration); pipe.respond(provider == .gemini ? ["protocolVersion": 1] : [:])
+            if provider == .gemini { pipe.respond(); pipe.respond(["sessionId": "original", "models": ["currentModelId": "model-a"]]) }
+            else if provider == .openai { pipe.respond(["data": []]); pipe.respond(["thread": ["id": "original"]]) }
             else { pipe.emit(["type": "system", "session_id": "original"]) }
             chat.input = "hello"; chat.send()
             XCTAssertFalse(chat.changeDirectory("/private/tmp"))
             if provider == .openai { pipe.respond(["turn": ["id": "one"]]); pipe.emit(["method": "turn/completed", "params": [:]]) }
+            else if provider == .gemini { pipe.respond(["stopReason": "end_turn"]) }
             else { pipe.emit(["type": "result", "is_error": false]) }
             chat.input = "unsent draft"
             XCTAssertTrue(chat.changeDirectory("/private/tmp"))
             XCTAssertEqual(chat.input, "unsent draft")
-            XCTAssertEqual(chat.conversationID, "original")
+            if provider == .gemini {
+                pipe.respond(["protocolVersion": 1]); pipe.respond(); pipe.respond(["sessionId": "new-workspace"])
+                XCTAssertEqual(chat.conversationID, "new-workspace")
+            } else { XCTAssertEqual(chat.conversationID, "original") }
             XCTAssertEqual(chat.messages.first?.text, "hello")
             if provider == .claude {
                 XCTAssertEqual(pipe.directory, "/private/tmp")
@@ -376,7 +516,7 @@ final class AIChatTests: XCTestCase {
                 XCTAssertFalse(chat.isReady)
                 pipe.respond()
                 XCTAssertEqual(pipe.starts, 2)
-            } else { XCTAssertEqual(pipe.starts, 1) }
+            } else { XCTAssertEqual(pipe.starts, provider == .gemini ? 2 : 1) }
             chat.send()
             if provider == .openai { XCTAssertEqual((pipe.sent.last?["params"] as? [String: Any])?["cwd"] as? String, "/private/tmp") }
             chat.stop()
@@ -396,8 +536,8 @@ final class AIChatTests: XCTestCase {
         XCTAssertTrue(claude.url!.absoluteString.contains("after_id=model%20one"))
     }
 
-    @MainActor func testInstalledCLIsKeepHistoryWhenSwitchingModelsThroughNativeBridge() throws {
-        for provider in AIProvider.allCases {
+    @MainActor func testInstalledClaudeAndCodexKeepHistoryWhenSwitchingModelsThroughNativeBridge() throws {
+        for provider in [AIProvider.claude, .openai] {
             let binary = "/opt/homebrew/bin/" + provider.executable
             guard FileManager.default.isExecutableFile(atPath: binary) else {
                 throw XCTSkip("Install Claude Code and Codex to run local gateway integration coverage")

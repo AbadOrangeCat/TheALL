@@ -223,3 +223,28 @@ test('corrupt and oversized in-memory snapshots cannot replace the last valid pe
   assert.throws(() => store.save(), /Unsupported or damaged/); assert.deepEqual(fs.readFileSync(file), previous);
   const restored = new Store(directory); assert.equal(restored.state.workspaces[0].name, 'Preserve me'); assert.equal(restored.chat(chat.id).messages.length, 0);
 });
+
+test('switching OpenAI, Claude and Gemini preserves the same persisted conversation and draft', async t => {
+  const f = await fixture(t);
+  for (const provider of ['claude','openai','gemini']) await f.configure({ provider });
+  const created = await f.api('/api/chats', { body: f.action({ provider: 'openai', directory: f.dataDir }) });
+  const id = created.body.id, route = '/api/chats/' + id;
+  await f.runtime.desktop('draft.save', {id, text:'draft', images:[], model:'', reasoningEffort:''});
+  const send = await f.api(route + '/send', { body: f.action({text:'Remember the original question'}) });
+  assert.equal(send.status, 200);
+  for (const provider of ['claude','gemini','openai']) {
+    const result = await f.api(route + '/provider', {body: f.action({provider})});
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    const detail = (await f.api(route)).body;
+    assert.equal(detail.provider, provider);
+    assert.equal(detail.messages.length, 2);
+    assert.equal(detail.messages[1].provider, 'openai');
+  }
+  const staleSend = await f.api(route + '/send', {body:f.action({provider:'claude', text:'stale draft'})});
+  assert.equal(staleSend.status, 409);
+  const staleSwitch = await f.api(route + '/provider', {body:f.action({provider:'gemini', expectedProvider:'claude'})});
+  assert.equal(staleSwitch.status, 409);
+  await f.restart();
+  assert.equal((await f.api(route)).body.provider, 'openai');
+  assert.equal((await f.runtime.desktop('draft.get',{id})).text, 'draft');
+});
