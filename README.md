@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">TheAll</h1>
-<p align="center"><strong>Claude Code and Codex. One workspace for Mac and Windows.</strong><br />Keep your projects, AI conversations, and models together. Continue from your phone.</p>
+<p align="center"><strong>Claude Code, Codex and Gemini in one workspace for Mac and Windows.</strong><br />Keep your projects, AI conversations, and models together. Continue from your phone.</p>
 
 <p align="center">
   <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.16"><img alt="Release v0.1.16" src="https://img.shields.io/badge/release-v0.1.16-176B68?style=flat-square" /></a>
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.16"><strong>Download for macOS</strong></a> ·
+  <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.16"><strong>Download for macOS and Windows</strong></a> ·
   <a href="docs/windows.md">Windows guide</a> ·
   <a href="https://abadorangecat.github.io/TheALL/">Website</a> ·
   <a href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/">Mobile setup</a> ·
@@ -25,7 +25,7 @@
 
 ## An AI coding workspace that keeps your context
 
-**TheAll is a desktop app for Claude Code and OpenAI Codex on macOS and Windows.** It brings a graphical chat interface to these coding agents, with workspaces, tabs, split panes, saved conversations, model and reasoning-effort pickers, attachments, and phone access. Bring your own API connection, choose a project folder, and start working.
+**TheAll is a desktop app for Claude Code, OpenAI Codex and Gemini CLI on macOS and Windows.** It brings a graphical chat interface to these coding agents, with workspaces, tabs, split panes, saved conversations, model and reasoning-effort pickers, attachments, and phone access. Bring your own API connection, choose a project folder, and start working.
 
 | Work the way you think | What TheAll does |
 | --- | --- |
@@ -48,27 +48,37 @@ API connections are saved through macOS Keychain on Mac and Windows system encry
 | --- | --- | --- |
 | **System** | macOS 14 or later | Windows 10 version 1809 or later, or Windows 11 (recommended) |
 | **Processor** | Apple Silicon (arm64) | x64; ARM64 is also available |
-| **Downloads** | [DMG](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.15/TheAll-0.1.15-macos-arm64.dmg) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.15/TheAll-0.1.15-macos-arm64.zip) | x64: [installer](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-x64-nsis.exe) · [portable EXE](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-x64-portable.exe) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-x64-zip.zip)<br />ARM64: [installer](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-arm64-nsis.exe) · [portable EXE](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-arm64-portable.exe) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-arm64-zip.zip) | <!-- version:keep -->
+| **Downloads** | [DMG](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-macos-arm64.dmg) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-macos-arm64.zip) | x64: [installer](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-x64-nsis.exe) · [portable EXE](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-x64-portable.exe) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-x64-zip.zip)<br />ARM64: [installer](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-arm64-nsis.exe) · [portable EXE](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-arm64-portable.exe) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-arm64-zip.zip) |
 
-Both platforms need an API connection and the [Claude Code CLI](https://code.claude.com/docs/en/setup) or [Codex CLI](https://developers.openai.com/codex/cli) for your chosen provider, installed separately on the same computer. Claude Code and Codex run locally on Windows; no Mac or WSL is needed. See the [Windows guide](docs/windows.md) for CLI setup.
+Install the CLI for each provider you want to use on the computer running TheAll. Gemini CLI is available via `npm install -g @google/gemini-cli`. Each provider uses its own API connection. [Claude Code setup](https://code.claude.com/docs/en/setup) · [Codex CLI](https://developers.openai.com/codex/cli) · [Gemini CLI](https://github.com/google-gemini/gemini-cli) · [Windows setup](docs/windows.md)
 
 1. Install TheAll. **Mac:** move **TheAll.app** to Applications. **Windows:** run the installer or portable EXE, or extract the full ZIP and run `TheAll.exe`.
-2. Open TheAll, create a workspace, and select a working folder and **Claude / OpenAI**.
+2. Open TheAll, create a workspace, and select a working folder and **Claude / OpenAI / Gemini**.
 3. Enter your API key and, if needed, a custom Base URL. Later conversations can reuse the saved connection.
 4. Choose a model, optionally a reasoning effort, and send your first question. The folder control and the model and effort pickers stay beside the composer.
 
-In the development build, the provider menu in the chat also supports Gemini. Install Gemini CLI (`npm install -g @google/gemini-cli`) and enter your Gemini API key in TheAll. Between turns, select OpenAI, Claude or Gemini in the same chat to continue with its messages, attachments and working folder.
+After a turn finishes, use the provider menu in the chat header to switch between OpenAI, Claude and Gemini. Your next message uses the conversation so far, including work done by the other providers. [How switching works](docs/ai-terminals.md#continue-a-chat-with-another-provider)
 
 **About this release:**
 
 - **macOS:** v0.1.16 is signed with a local development certificate and is **not notarized by Apple**. macOS may block the first launch. After verifying the download and choosing to trust it, follow [Apple’s guidance](https://support.apple.com/en-us/102445) and use **System Settings → Privacy & Security → Open Anyway** if macOS offers it. Keep system security protections enabled. The Mac build is arm64 only.
 - **Windows:** the preview packages are **unsigned**. Windows may show a SmartScreen notice, and organization policy may prevent them from running. ARM64 is cross-built and not device-tested. Windows CI covers the x64 runtime and credential/history restoration; installed-package upgrades, real provider CLIs and physical phone/watch delivery still need device acceptance.
-- [SHA-256 checksums](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/SHA256SUMS.txt) cover the macOS release.
+- [SHA-256 checksums](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/SHA256SUMS.txt) cover the macOS and Windows downloads.
 - Automatic update checks and a download/install button above Connect Phone are included. Mac v0.1.7 and Windows v0.1.8 or later update in the app; older releases need one manual installation. Active tasks and drafts are saved before installation. <!-- version:keep -->
 
 **Execution behavior:** coding-agent tools run automatically, including file changes, deletion, dependency installation, and Git pushes. Use a project and API connection you intend the agent to operate. Questions that require your answer still pause for input.
 
-## New in v0.1.14 <!-- version:keep -->
+## New in v0.1.16 <!-- version:keep -->
+
+- **Gemini and provider switching.** Start a chat with Gemini CLI, or switch an existing chat between Claude, OpenAI and Gemini after a reply. The tab keeps its messages, attachments, draft and working folder.
+- **Release highlights.** The first time you open an updated desktop app, a small dialog shows up to three changes in your interface language.
+- **One click, one workspace on Mac.** Clicking the sidebar **+** creates a single workspace even when several windows are open.
+
+### Previously in v0.1.15 (Mac) <!-- version:keep -->
+
+Tabs take their titles from your first question, the sidebar shows running and unread conversations, and you can paste API connection settings. Longer chats load older messages on demand. [Release notes](https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.15) <!-- version:keep -->
+
+### Previously in v0.1.14 <!-- version:keep -->
 
 - **Select and copy replies (Mac):** select text across paragraphs, headings, lists and quotes in a reply. **Copy reply** copies the original Markdown, including tables, code and image references.
 - **Live activity map:** while a turn runs, a map in the upper-right corner of the chat shows what the CLI is doing: model, memory, files, shell, network, browser, agents, skills and hooks. It also shows the remaining five-hour and seven-day account quota when the CLI reports it, and reappears when Claude Code continues a task on its own. Available on Mac, Windows and mobile; adapted from lot-map (MIT).

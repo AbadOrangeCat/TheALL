@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">TheAll</h1>
-<p align="center"><strong>把 Claude Code 和 Codex，放进同一个 Mac 与 Windows 工作台。</strong><br />项目、AI 对话和模型集中管理。离开电脑，也能在手机上继续。</p>
+<p align="center"><strong>在同一个 Mac 与 Windows 工作台使用 Claude Code、Codex 和 Gemini。</strong><br />项目、AI 对话和模型集中管理。离开电脑，也能在手机上继续。</p>
 
 <p align="center">
   <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.16"><img alt="版本 v0.1.16" src="https://img.shields.io/badge/release-v0.1.16-176B68?style=flat-square" /></a>
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.16"><strong>下载 macOS 版</strong></a> ·
+  <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.16"><strong>下载 macOS 和 Windows 版</strong></a> ·
   <a href="docs/windows.md">Windows 说明</a> ·
   <a href="https://abadorangecat.github.io/TheALL/">项目主页</a> ·
   <a href="docs/mobile-access.md">手机连接</a> ·
@@ -25,7 +25,7 @@
 
 ## 保留上下文，让 AI 编程更顺手
 
-**TheAll 是面向 Claude Code 和 OpenAI Codex 的 AI 编程工作台，支持 macOS 与 Windows。** 它为命令行 Agent 提供图形化聊天界面，将工作区、标签页、分屏、聊天记录、模型与思考强度选择、附件和手机连接整合在一起。使用自己的 API 连接，选定项目文件夹，即可开始。
+**TheAll 是面向 Claude Code、OpenAI Codex 和 Gemini CLI 的 AI 编程工作台，支持 macOS 与 Windows。** 它为命令行 Agent 提供图形化聊天界面，将工作区、标签页、分屏、聊天记录、模型与思考强度选择、附件和手机连接整合在一起。使用自己的 API 连接，选定项目文件夹，即可开始。
 
 | 你想做的事 | TheAll 如何帮助你 |
 | --- | --- |
@@ -48,27 +48,37 @@ API 连接在 Mac 上通过 macOS Keychain 保存，在 Windows 上使用系统�
 | --- | --- | --- |
 | **系统** | macOS 14 及以上 | Windows 10 1809 及以上，或 Windows 11（推荐） |
 | **处理器** | Apple Silicon（arm64） | x64；另提供 ARM64 |
-| **下载** | [DMG](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.15/TheAll-0.1.15-macos-arm64.dmg) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.15/TheAll-0.1.15-macos-arm64.zip) | x64：[安装包](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-x64-nsis.exe) · [便携 EXE](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-x64-portable.exe) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-x64-zip.zip)<br />ARM64：[安装包](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-arm64-nsis.exe) · [便携 EXE](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-arm64-portable.exe) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.14/TheAll-0.1.14-windows-arm64-zip.zip) | <!-- version:keep -->
+| **下载** | [DMG](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-macos-arm64.dmg) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-macos-arm64.zip) | x64：[安装包](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-x64-nsis.exe) · [便携 EXE](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-x64-portable.exe) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-x64-zip.zip)<br />ARM64：[安装包](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-arm64-nsis.exe) · [便携 EXE](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-arm64-portable.exe) · [ZIP](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/TheAll-0.1.16-windows-arm64-zip.zip) |
 
-两个平台都需要可用的 API 连接，以及在同一台电脑上单独安装对应提供商的 [Claude Code CLI](https://code.claude.com/docs/en/setup) 或 [Codex CLI](https://developers.openai.com/codex/cli)。Windows 版直接在本机运行 Claude Code / Codex，不需要 Mac 或 WSL；CLI 安装方法见 [Windows 说明](docs/windows.md)。
+在运行 TheAll 的电脑上安装要使用的 CLI，并为每个提供商配置 API 连接。Gemini CLI 可用 `npm install -g @google/gemini-cli` 安装。[Claude Code 安装](https://code.claude.com/docs/en/setup) · [Codex CLI](https://developers.openai.com/codex/cli) · [Gemini CLI](https://github.com/google-gemini/gemini-cli) · [Windows 安装说明](docs/windows.md)
 
 1. 安装 TheAll。**Mac：** 将 **TheAll.app** 移到「应用程序」。**Windows：** 运行安装包或便携 EXE，或完整解压 ZIP 后运行 `TheAll.exe`。
-2. 打开 TheAll，创建工作区，选择工作文件夹和 **Claude / OpenAI**。
+2. 打开 TheAll，创建工作区，选择工作文件夹和 **Claude / OpenAI / Gemini**。
 3. 输入 API Key，需要时填写自定义 Base URL；之后的对话可复用已保存的连接。
 4. 选择模型，按需选择思考强度，然后发送第一个问题。工作目录、模型和思考强度选择始终位于输入框旁。
 
-开发版还支持 Gemini。安装 Gemini CLI（`npm install -g @google/gemini-cli`），在 TheAll 中填写 Gemini API Key。每轮回复结束后，都可以在同一对话中选择 OpenAI、Claude 或 Gemini，接着之前的消息、附件和工作目录继续。
+等本轮回复结束，再从对话顶部的提供商菜单切换 OpenAI、Claude 或 Gemini。发送下一条消息时，新选择的 AI 会接着此前的对话和其他 AI 完成的工作继续。[了解切换方式](docs/ai-terminals.md#continue-a-chat-with-another-provider)
 
 **本版安装说明：**
 
 - **macOS：** v0.1.16 使用本地开发证书签名，**尚未经过 Apple 公证**。macOS 可能阻止首次打开；核对下载并确认信任后，可按 [Apple 官方说明](https://support.apple.com/en-us/102445)，使用系统提供的「系统设置 → 隐私与安全性 → 仍要打开」。请保留系统安全保护。Mac 版仅提供 arm64 构建。
 - **Windows：** 预览安装包**未签名**，Windows 可能显示 SmartScreen 提示，组织策略也可能阻止运行。ARM64 为交叉构建、尚未实机测试；Windows CI 验证 x64 运行、凭据和历史恢复，安装升级、真实 CLI 与手机/手表仍需实机验收。
-- [SHA-256 校验文件](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/SHA256SUMS.txt)涵盖本次 macOS 发布。
+- [SHA-256 校验文件](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/SHA256SUMS.txt)涵盖本次 macOS 与 Windows 下载包。
 - 已加入自动检查更新与下载/安装按钮，位于「连接手机」上方。Mac v0.1.7、Windows v0.1.8 及以上可在应用内更新，更早的版本需手动安装一次；安装前会等待任务完成并保存草稿。 <!-- version:keep -->
 
 **执行方式：** 编程 Agent 的工具操作会自动执行，包括修改和删除文件、安装依赖及 Git 推送。请选用你准备让 Agent 操作的项目与 API 连接；需要用户回答的问题仍会暂停等待输入。
 
-## v0.1.14 更新 <!-- version:keep -->
+## v0.1.16 更新 <!-- version:keep -->
+
+- **Gemini 和对话内切换。** 可以用 Gemini CLI 开始对话，也可以在一轮回复结束后切换 Claude、OpenAI 或 Gemini。原标签页保留消息、附件、草稿和工作目录。
+- **更新摘要。** 升级后首次打开桌面应用时，小弹窗会用当前界面语言列出最多三条变化。
+- **Mac 工作区修复。** 即使打开多个窗口，点一次侧边栏「+」也只会创建一个工作区。
+
+### 此前的 v0.1.15 更新（Mac） <!-- version:keep -->
+
+标签页根据首问命名，侧边栏可查看后台对话的运行和未读状态，也可以粘贴 API 连接配置。长对话会按需加载更早的消息。[发布说明](https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.15) <!-- version:keep -->
+
+### 此前的 v0.1.14 更新 <!-- version:keep -->
 
 - **选择和复制回复（Mac）：** 可在同一条回复中跨段落、标题、列表和引用连续选中文字。「复制回复」会复制原始 Markdown，包括表格、代码和图片引用。
 - **实时活动地图：** 回合运行时，聊天右上角的地图显示 CLI 正在做什么：模型、记忆、文件、Shell、网络、浏览器、子代理、技能和 Hooks；CLI 提供数据时，还会显示五小时和七天账户额度的剩余比例；Claude Code 自动继续任务时，地图会重新出现。Mac、Windows 和手机端均可使用，改编自 lot-map（MIT）。
