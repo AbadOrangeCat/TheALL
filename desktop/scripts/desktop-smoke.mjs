@@ -222,10 +222,20 @@ try{
  await pane.waitForFunction(()=>!document.getElementById('subagent-strip').hidden && document.querySelectorAll('.subagent-running').length===3);
  await pane.locator('#activity-map svg g[data-station=agents][data-active="3"]').waitFor({state:'visible'});
  assert.equal(await pane.locator('#activity-map svg g[data-station]').count(),10);
- const fixedBefore=await pane.locator('#subagent-strip').boundingBox();
+ const activityMap = pane.locator('#activity-map');
+ const fixedBefore = await activityMap.boundingBox();
  await pane.evaluate(()=>{document.getElementById('transcript').scrollTop=0;});
- const fixedAfter=await pane.locator('#subagent-strip').boundingBox();assert.equal(fixedBefore.y,fixedAfter.y,'workers stay above input when transcript scrolls');
- const draftBox=await pane.locator('#draft').boundingBox();assert(fixedAfter.y+fixedAfter.height<=draftBox.y);
+ const fixedAfter = await activityMap.boundingBox();
+ const composerBox = await pane.locator('#composer').boundingBox();
+ assert.equal(fixedAfter.y, fixedBefore.y, 'activity map stays in place when the transcript scrolls');
+ assert(fixedAfter.y + fixedAfter.height <= composerBox.y, 'activity map stays above the composer');
+ // Short windows scroll the list inside the map. A worker row must still be reachable.
+ const worker = activityMap.locator('.subagent-row').last();
+ await worker.scrollIntoViewIfNeeded();
+ assert(await worker.evaluate(row => {
+   const box = row.getBoundingClientRect();
+   return row.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+ }));
  await shot('7-subagents-running');
  const timingsBefore=await pane.locator('.message-timing').count();
  await pane.locator('#draft').fill('Use only source files.');
