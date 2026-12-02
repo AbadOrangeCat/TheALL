@@ -3,6 +3,7 @@ import Observation
 
 @Observable
 final class WorkspaceStore {
+    static let defaultPersistenceKey = "theall.workspaces.v2"
     private(set) var workspaces: [Workspace] = []
     private(set) var selectedId: UUID?
     private let persistenceKey: String
@@ -15,10 +16,10 @@ final class WorkspaceStore {
     /// `weak` is safe and prevents retain cycles.
     weak var sessionTitleStore: TerminalSessionTitleStore?
 
-    init(persistenceKey: String = "theall.workspaces.v2") {
+    init(persistenceKey: String = WorkspaceStore.defaultPersistenceKey) {
         self.persistenceKey = persistenceKey
         load()
-        if workspaces.isEmpty && persistenceKey == "theall.workspaces.v2" {
+        if workspaces.isEmpty && persistenceKey == Self.defaultPersistenceKey {
             createWorkspace(name: "Default")
         }
         if selectedId == nil { selectedId = workspaces.first?.id }
@@ -29,6 +30,12 @@ final class WorkspaceStore {
     }
 
     // MARK: - Workspace CRUD
+
+    func createWorkspace(inheritingDirectoryFrom directories: TerminalPwdStore) {
+        let source = selectedWorkspace?.selectedTab?.focusedTerminalId
+        let terminal = createWorkspace(name: "workspace \(workspaces.count + 1)")
+        if let source { directories.inherit(from: source, to: terminal) }
+    }
 
     @discardableResult
     func createWorkspace(name: String) -> UUID {

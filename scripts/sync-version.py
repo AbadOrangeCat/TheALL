@@ -33,6 +33,7 @@ import zlib
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / 'project.yml'
 XCODE_PROJECT = ROOT / 'TheAll.xcodeproj/project.pbxproj'
+HIGHLIGHTS = 'TheAll/Mobile/MobileWeb.bundle/release-highlights.json'
 # Every vX.Y.Z / TheAll-X.Y.Z / TheAll X.Y.Z in these files must be the current version unless kept.
 TEXT_FILES = ['README.md', 'README.zh-CN.md', 'docs/windows.md', 'docs/third-party-components.md',
               'Resources/ThirdPartyLicenses/README.md',
@@ -202,6 +203,24 @@ def render(source, chrome):
     return data
 
 
+def check_release_highlights(path, version):
+    notes = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(notes, dict) or notes.get('version') != version:
+        raise ValueError(f'write the highlights for {version} and set their version to match')
+    locales = notes.get('locales')
+    if not isinstance(locales, dict) or 'en' not in locales:
+        raise ValueError('missing English fallback')
+    for language, entry in locales.items():
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(key), str) and entry[key].strip()
+                                                 for key in ('title', 'dismiss')):
+            raise ValueError(f'{language} needs a title and a dismiss button label')
+        items, macos = entry.get('items'), entry.get('macos', [])
+        if not isinstance(items, list) or not items or not isinstance(macos, list) or len(items) + len(macos) > 3:
+            raise ValueError(f'{language} needs one to three highlights per platform')
+        if any(not isinstance(item, str) or not item.strip() or len(item.splitlines()) != 1 for item in items + macos):
+            raise ValueError(f'{language} highlights must each be a single line')
+
+
 def project_values():
     text = PROJECT.read_text(encoding='utf-8')
     version = re.findall(r'^[ \t]+MARKETING_VERSION:[ \t]*"?(\d+\.\d+\.\d+)"?\s*$', text, re.M)
@@ -240,12 +259,21 @@ def main():
     for source, png in RENDERED:
         sync.rendered(source, png, chrome)
 
+    try:
+        check_release_highlights(ROOT / HIGHLIGHTS, version)
+    except (OSError, ValueError) as error:
+        message = f'{HIGHLIGHTS}: {error}'
+        if args.check:
+            sync.drift(message)
+        else:
+            print(f'Review the post-update popup before packaging: {message}')
+
     if args.check:
         if sync.problems:
             prefix = '::error::' if os.environ.get('GITHUB_ACTIONS') else ''
             for problem in sync.problems:
                 print(f'{prefix}{problem}', file=sys.stderr)
-            print(f'{prefix}run ./scripts/sync-version.py to sync to v{version}', file=sys.stderr)
+            print(f'{prefix}review the items above for v{version}', file=sys.stderr)
             return 1
         print(f'version in sync: v{version} (build {build})')
         return 0

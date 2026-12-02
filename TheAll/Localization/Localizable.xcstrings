@@ -6021,6 +6021,41 @@
         }
       }
     },
+    "ai.gemini.urlHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave blank for Google AI Studio. For a Gemini-compatible gateway, enter its base URL without /v1beta."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留空使用 Google AI Studio。使用兼容 Gemini 的网关时，请填写基础地址，省略 /v1beta。"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laissez ce champ vide pour Google AI Studio. Pour une passerelle compatible avec Gemini, saisissez l’adresse de base sans /v1beta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google AI Studio を使う場合は空欄にします。Gemini 互換ゲートウェイを使う場合は、/v1beta を除いたベース URL を入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google AI Studio를 사용하려면 비워 두세요. Gemini 호환 게이트웨이를 사용하려면 /v1beta를 제외한 기본 URL을 입력하세요."
+          }
+        }
+      }
+    },
     "ai.openai.urlHint": {
       "extractionState": "manual",
       "localizations": {

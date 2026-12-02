@@ -4,7 +4,7 @@ export function validateConnection(provider, input) {
   if (!providers.has(provider)) throw new Error('Unknown AI provider');
   const apiKey = String(input.apiKey ?? '').trim();
   if (!apiKey || apiKey.length > 16384 || /[\x00-\x1f\x7f]/.test(apiKey)) throw new Error('Enter a valid API key');
-  const raw = String(input.baseURL || (provider === 'claude' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1')).trim();
+  const raw = String(input.baseURL || { claude: 'https://api.anthropic.com', openai: 'https://api.openai.com/v1', gemini: 'https://generativelanguage.googleapis.com' }[provider]).trim();
   const url = new URL(raw);
   if (url.username || url.password || url.search || url.hash || /\s/.test(raw)
       || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname)))) {
@@ -17,9 +17,9 @@ export function validateConnection(provider, input) {
 
 export async function fetchModels(provider, connection, fetcher = fetch) {
   const base = connection.baseURL.replace(/\/+$/, '');
-  let url = new URL(provider === 'claude' && !base.endsWith('/v1') ? `${base}/v1/models` : `${base}/models`);
+  let url = new URL(provider === 'gemini' ? base + '/v1beta/models' : provider === 'claude' && !base.endsWith('/v1') ? `${base}/v1/models` : `${base}/models`);
   const origin = url.origin, models = [], seen = new Set();
-  const headers = provider === 'claude' ? { 'anthropic-version': '2023-06-01', ...(connection.useBearerToken
+  const headers = provider === 'gemini' ? { 'x-goog-api-key': connection.apiKey } : provider === 'claude' ? { 'anthropic-version': '2023-06-01', ...(connection.useBearerToken
     ? { authorization: `Bearer ${connection.apiKey}` } : { 'x-api-key': connection.apiKey }) } : { authorization: `Bearer ${connection.apiKey}` };
   for (let page = 0; page < 20; page++) {
     const response = await fetcher(url, { headers, redirect: 'error', signal: AbortSignal.timeout(10000) });
@@ -30,6 +30,19 @@ export async function fetchModels(provider, connection, fetcher = fetch) {
         if (total > 2 * 1024 * 1024) throw new Error('Model response is too large'); chunks.push(value); }
     } finally { await reader.cancel().catch(() => {}); }
     const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (provider === 'gemini') {
+      if (!Array.isArray(payload.models)) throw new Error('Invalid model catalog');
+      for (const item of payload.models) {
+        if (!item.supportedGenerationMethods?.includes('generateContent') || !item.name?.startsWith('models/')) continue;
+        const id = item.name.slice(7);
+        if (id && id.length <= 256 && !seen.has(id)) {
+          seen.add(id); models.push({ id, title: String(item.displayName || id).slice(0,256) });
+        }
+      }
+      if (!payload.nextPageToken || payload.nextPageToken === url.searchParams.get('pageToken')) break;
+      url.searchParams.set('pageToken', payload.nextPageToken);
+      continue;
+    }
     if (!Array.isArray(payload.data)) throw new Error('Invalid model catalog');
     for (const item of payload.data) if (typeof item.id === 'string' && item.id.length <= 256 && !seen.has(item.id)) {
       seen.add(item.id); models.push({ id: item.id, title: String(item.display_name || item.id).slice(0,256), ...(provider === 'claude' ? { ...apiModelCapabilities(item), ...(typeof item.line === 'string' ? { line: item.line } : {}) } : {}) });

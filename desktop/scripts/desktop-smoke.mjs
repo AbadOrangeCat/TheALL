@@ -181,8 +181,27 @@ try{
  await close();
  const withoutCapabilities=JSON.parse(await fs.readFile(path.join(dataDir,'workspaces.json'),'utf8'));
  delete withoutCapabilities.settings.modelCapabilities;
+ // A profile from a version released before the highlights dialog existed.
+ delete withoutCapabilities.lastSeenRelease;
+ withoutCapabilities.settings.language = 'zh-Hans';
  await fs.writeFile(path.join(dataDir,'workspaces.json'),JSON.stringify(withoutCapabilities));
- await launch();await page.evaluate(()=>window.theallDesktop.changed());pane=await paneFor(terminalId);
+ await launch();
+ const manifest = JSON.parse(await fs.readFile(path.join(root, 'web', 'release-highlights.json'), 'utf8'));
+ const expectedNotes = manifest.locales['zh-Hans'];
+ const highlights = page.getByRole('dialog', {name: expectedNotes.title, exact: false});
+ await highlights.waitFor();
+ assert.equal(await highlights.locator('h2').innerText(), expectedNotes.title + ' · v' + APP_VERSION);
+ assert.deepEqual(await highlights.locator('li').allTextContents(), expectedNotes.items);
+ await highlights.getByRole('button', {name: expectedNotes.dismiss}).press('Escape');
+ await highlights.waitFor({state: 'hidden'});
+ await page.reload();
+ await page.waitForFunction(() => document.querySelector('.pane iframe'));
+ assert.equal(await highlights.isVisible(), false);
+ await page.evaluate(()=>window.theallDesktop.openSettings('appearance'));
+ await page.locator('#settings-content select:has(option[value="zh-Hans"])').selectOption('en');
+ await page.waitForFunction(()=>document.documentElement.lang === 'en');
+ await page.locator('#close-settings').click();
+ await page.evaluate(()=>window.theallDesktop.changed());pane=await paneFor(terminalId);
  await pane.waitForFunction(()=>document.getElementById('messages').textContent.includes('The Windows desktop conversation is working'));
  await pane.waitForFunction(()=>document.getElementById('draft').value==='Draft saved while quitting through a recreated frame wrapper');
  await pane.waitForFunction(()=>document.querySelectorAll('#file-previews .file-chip').length===1);
@@ -228,6 +247,21 @@ try{
  assert.equal(apiAfter.canSteer,false);
  assert(apiAfter.messages.some(m=>m.role==='user' && m.text==='Use only source files.' && m.isSteering));
  assert.equal(await pane.locator('#composer-hint').textContent(),'Ctrl+↵ Send ↑');
+ // Switch the provider in the visible header, checking that the tab, author labels
+ // and unsent text survive each server acknowledgement and subsequent refresh.
+ for (const provider of ['openai','gemini']) {
+   await ipc('connection.save',{provider, apiKey:'fake-switch-key', baseURL:'http://127.0.0.1:9', executable:cli});
+ }
+ await pane.locator('#draft').fill('Keep this draft across providers.');
+ for (const provider of ['openai','gemini','claude']) {
+   await pane.locator('#chat-provider').selectOption(provider);
+   await pane.waitForFunction(async ({id, provider}) => {
+     const snapshot = await (await fetch('/api/chats/'+id)).json();
+     return snapshot.provider === provider && !document.getElementById('chat-provider').disabled;
+   }, {id:terminalId,provider});
+   assert.equal(await pane.locator('#draft').inputValue(), 'Keep this draft across providers.');
+   assert.ok(await pane.locator('.author').filter({hasText:'Claude Code'}).count());
+ }
  await page.locator('#settings-button').click();assert.equal(await page.locator('#settings-tabs button').count(),8);await shot('5-settings');
  assert.equal((await ipc('update.status')).phase,'disabled');
  assert.equal(await page.locator('#update-shortcut').isVisible(),false);

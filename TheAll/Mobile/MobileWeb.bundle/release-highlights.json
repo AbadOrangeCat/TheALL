@@ -1,0 +1,50 @@
+{
+  "version": "0.1.16",
+  "locales": {
+    "en": {
+      "title": "What’s new",
+      "dismiss": "Got it",
+      "items": [
+        "You can now chat with Gemini.",
+        "Switch between OpenAI, Claude and Gemini with your chat history and attachments."
+      ],
+      "macos": ["Fixed a bug where clicking + once could create several workspaces."]
+    },
+    "zh-Hans": {
+      "title": "本次更新",
+      "dismiss": "知道了",
+      "items": [
+        "现在可以使用 Gemini 对话。",
+        "在 OpenAI、Claude 和 Gemini 之间切换时，会保留消息和附件。"
+      ],
+      "macos": ["修复了点击一次「+」创建多个工作区的问题。"]
+    },
+    "fr": {
+      "title": "Nouveautés",
+      "dismiss": "Compris",
+      "items": [
+        "Vous pouvez désormais discuter avec Gemini.",
+        "Passez d’OpenAI à Claude ou Gemini en gardant vos messages et pièces jointes."
+      ],
+      "macos": ["Un clic sur + pouvait créer plusieurs espaces de travail. Ce problème est corrigé."]
+    },
+    "ja": {
+      "title": "今回のアップデート",
+      "dismiss": "閉じる",
+      "items": [
+        "Gemini とチャットできるようになりました。",
+        "OpenAI、Claude、Gemini を切り替えても、会話と添付ファイルが引き継がれます。"
+      ],
+      "macos": ["「+」を1回押すと複数のワークスペースが作られる問題を修正しました。"]
+    },
+    "ko": {
+      "title": "업데이트 내용",
+      "dismiss": "확인",
+      "items": [
+        "이제 Gemini와 대화할 수 있습니다.",
+        "OpenAI, Claude, Gemini 사이를 전환해도 대화 기록과 첨부 파일이 유지됩니다."
+      ],
+      "macos": ["+를 한 번 눌렀을 때 작업 공간이 여러 개 생기던 문제를 수정했습니다."]
+    }
+  }
+}

@@ -83,9 +83,6 @@ struct SidebarView: View {
         // 根层 alpha，颜色浓度完全一致，中间不出现「双层叠加形成的分格」。
         .onAppear { startRefreshers() }
         .onChange(of: store.workspaces) { _, _ in startRefreshers() }
-        .onReceive(NotificationCenter.default.publisher(for: .theAllBeginCreateWorkspace)) { _ in
-            createWorkspaceWithDefaultName()
-        }
         .onReceive(NotificationCenter.default.publisher(for: .theAllSelectWorkspaceAtIndex)) { note in
             guard let idx = note.userInfo?["index"] as? Int,
                   idx >= 0, idx < store.workspaces.count else { return }
@@ -276,24 +273,6 @@ struct SidebarView: View {
         .help(String(localized: (L10n.Sidebar.checkForUpdates).withLocale(locale)))
         .onHover { inside in
             if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-        }
-    }
-
-    // MARK: - Create
-
-    func createWorkspaceWithDefaultName() {
-        // Read sourceId BEFORE createWorkspace. The one case where ordering
-        // matters is fresh install (selectedId == nil): createWorkspace auto-
-        // selects the new workspace, after which selectedWorkspace.selectedTab
-        // would resolve to the brand-new terminal, whose UUID has no pwdStore
-        // entry yet — so inherit would be a silent no-op. Pre-reading also
-        // documents the intent: we want the pane the user was looking at when
-        // they clicked +, not whatever the selection state becomes afterwards.
-        let sourceId = store.selectedWorkspace?.selectedTab?.focusedTerminalId
-        let name = "workspace \(store.workspaces.count + 1)"
-        let newTerminalId = store.createWorkspace(name: name)
-        if let sourceId {
-            pwdStore.inherit(from: sourceId, to: newTerminalId)
         }
     }
 

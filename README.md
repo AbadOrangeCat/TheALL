@@ -6,14 +6,14 @@
 <p align="center"><strong>Claude Code and Codex. One workspace for Mac and Windows.</strong><br />Keep your projects, AI conversations, and models together. Continue from your phone.</p>
 
 <p align="center">
-  <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.15"><img alt="Release v0.1.15" src="https://img.shields.io/badge/release-v0.1.15-176B68?style=flat-square" /></a>
+  <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.16"><img alt="Release v0.1.16" src="https://img.shields.io/badge/release-v0.1.16-176B68?style=flat-square" /></a>
   <img alt="macOS 14 or later on Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B_%C2%B7_Apple_Silicon-263C3B?style=flat-square" />
   <img alt="Windows preview: Windows 10 version 1809 or later and Windows 11, x64 and ARM64" src="https://img.shields.io/badge/Windows_preview-10%2B_%C2%B7_x64_%26_ARM64-263C3B?style=flat-square" />
   <img alt="Mobile web app for iOS and Android" src="https://img.shields.io/badge/mobile-iOS_%26_Android-263C3B?style=flat-square" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.15"><strong>Download for macOS</strong></a> ·
+  <a href="https://github.com/AbadOrangeCat/TheALL/releases/tag/v0.1.16"><strong>Download for macOS</strong></a> ·
   <a href="docs/windows.md">Windows guide</a> ·
   <a href="https://abadorangecat.github.io/TheALL/">Website</a> ·
   <a href="https://abadorangecat.github.io/TheALL/guides/claude-code-codex-iphone-android/">Mobile setup</a> ·
@@ -57,11 +57,13 @@ Both platforms need an API connection and the [Claude Code CLI](https://code.cla
 3. Enter your API key and, if needed, a custom Base URL. Later conversations can reuse the saved connection.
 4. Choose a model, optionally a reasoning effort, and send your first question. The folder control and the model and effort pickers stay beside the composer.
 
+In the development build, the provider menu in the chat also supports Gemini. Install Gemini CLI (`npm install -g @google/gemini-cli`) and enter your Gemini API key in TheAll. Between turns, select OpenAI, Claude or Gemini in the same chat to continue with its messages, attachments and working folder.
+
 **About this release:**
 
-- **macOS:** v0.1.15 is signed with a local development certificate and is **not notarized by Apple**. macOS may block the first launch. After verifying the download and choosing to trust it, follow [Apple’s guidance](https://support.apple.com/en-us/102445) and use **System Settings → Privacy & Security → Open Anyway** if macOS offers it. Keep system security protections enabled. The Mac build is arm64 only.
+- **macOS:** v0.1.16 is signed with a local development certificate and is **not notarized by Apple**. macOS may block the first launch. After verifying the download and choosing to trust it, follow [Apple’s guidance](https://support.apple.com/en-us/102445) and use **System Settings → Privacy & Security → Open Anyway** if macOS offers it. Keep system security protections enabled. The Mac build is arm64 only.
 - **Windows:** the preview packages are **unsigned**. Windows may show a SmartScreen notice, and organization policy may prevent them from running. ARM64 is cross-built and not device-tested. Windows CI covers the x64 runtime and credential/history restoration; installed-package upgrades, real provider CLIs and physical phone/watch delivery still need device acceptance.
-- [SHA-256 checksums](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.15/SHA256SUMS.txt) cover the macOS release.
+- [SHA-256 checksums](https://github.com/AbadOrangeCat/TheALL/releases/download/v0.1.16/SHA256SUMS.txt) cover the macOS release.
 - Automatic update checks and a download/install button above Connect Phone are included. Mac v0.1.7 and Windows v0.1.8 or later update in the app; older releases need one manual installation. Active tasks and drafts are saved before installation. <!-- version:keep -->
 
 **Execution behavior:** coding-agent tools run automatically, including file changes, deletion, dependency installation, and Git pushes. Use a project and API connection you intend the agent to operate. Questions that require your answer still pause for input.

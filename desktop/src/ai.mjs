@@ -3,13 +3,14 @@ import { SubagentTracker } from './subagents.mjs';
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
 import { access, mkdir, readFile, stat } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { modelCapabilities, mergeModelCatalog, selectedReasoningEffort } from './models.mjs';
 import { APP_VERSION } from './version.mjs';
+import { atomicWrite, UUID } from './store.mjs';
 import { FileAttachments, fileMetadata } from './attachments.mjs';
 
 const MAX_FRAME = 16 * 1024 * 1024;
@@ -18,8 +19,9 @@ const TIMEOUT = 30_000;
 const SECRET_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
   'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR',
   'CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_UNIX_SOCKET',
-  'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'THEALL_OPENAI_API_KEY'];
-const PACKAGE = { claude: ['@anthropic-ai/claude-code', 'cli.js'], openai: ['@openai/codex', 'bin/codex.js'] };
+  'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'THEALL_OPENAI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_API_KEY',
+  'GOOGLE_GEMINI_BASE_URL', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS', 'GEMINI_CLI_HOME'];
+const PACKAGE = { claude: ['@anthropic-ai/claude-code', 'cli.js'], openai: ['@openai/codex', 'bin/codex.js'], gemini: ['@google/gemini-cli', 'bundle/gemini.js'] };
 
 function environmentValue(env, name) {
   return Object.entries(env).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
@@ -48,7 +50,7 @@ export async function resolveCLI(provider, { executable, platform = process.plat
   } else {
     paths.unshift(path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin');
   }
-  const basename = provider === 'claude' ? 'claude' : 'codex';
+  const basename = provider === 'openai' ? 'codex' : provider;
   const extensions = windows ? ['.exe', '.cmd', '.bat', ''] : [''];
   const candidates = executable ? [executable] : [...new Set(paths)].flatMap(p => extensions.map(ext => path.join(p, basename + ext)));
   for (const candidate of candidates) {
@@ -64,8 +66,10 @@ export async function resolveCLI(provider, { executable, platform = process.plat
         const native = path.join(packageRoot, 'bin', 'claude.exe');
         if (await executableFile(native, platform)) return { command: native, prefix: [], runAsNode: false };
       }
-      const proposed = path.join(packageRoot, entry);
-      try { if ((await stat(proposed)).isFile()) script = proposed; } catch { /* Try next candidate. */ }
+      for (const relative of provider === 'gemini' ? [entry, 'dist/index.js'] : [entry]) {
+        const proposed = path.join(packageRoot, relative);
+        if ((await stat(proposed).catch(() => null))?.isFile()) { script = proposed; break; }
+      }
       if (!script) {
         if (executable) throw new Error('This CLI shell wrapper is unsupported. Select the native .exe or the provider’s npm JavaScript entry.');
         continue;
@@ -105,6 +109,14 @@ export async function makeLaunchConfiguration({ provider, connection, chat, data
     args.push('--setting-sources', '', '--settings', '{"apiKeyHelper":""}', '--print', '--input-format', 'stream-json',
       '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--include-hook-events', '--replay-user-messages', '--permission-prompt-tool', 'stdio', '--dangerously-skip-permissions');
     if (chat.conversationID) args.push('--resume', chat.conversationID);
+  } else if (provider === 'gemini') {
+    childEnv.GEMINI_API_KEY = connection.apiKey;
+    childEnv.GOOGLE_GEMINI_BASE_URL = connection.baseURL;
+    childEnv.GEMINI_CLI_HOME = path.join(dataDir, 'gemini');
+    await mkdir(childEnv.GEMINI_CLI_HOME, { recursive: true, mode: 0o700 });
+    const contextDirectory = chatContextDirectory(chat, dataDir);
+    await mkdir(contextDirectory, {recursive: true, mode: 0o700});
+    args.push('--acp', '--include-directories', contextDirectory);
   } else {
     childEnv.CODEX_HOME = path.join(dataDir, 'codex');
     await mkdir(childEnv.CODEX_HOME, { recursive: true, mode: 0o700 });
@@ -125,7 +137,54 @@ function backendError(message) { return Object.assign(new Error(message), { code
 function uncertain(error) { error.code = 'submission_uncertain'; return error; }
 function imageMetadata(image) { const { data, path: file, ...metadata } = image; return metadata; }
 
-/** Owns one long-lived Claude Code or Codex process. The caller persists `chat` on change. */
+function chatContextDirectory(chat, dataDir) {
+  return path.join(dataDir, 'ChatContext', createHash('sha256').update(chat.id).digest('hex'));
+}
+
+// Gemini's file tools accept only its workspace roots. Give it a private view
+// of this chat's attachments, without granting access to other chats or credentials.
+function exposeChatFile(chat, dataDir, source, bytes) {
+  const target = path.join(chatContextDirectory(chat, dataDir), path.basename(source));
+  atomicWrite(target, bytes);
+  return target;
+}
+
+function handoffPrompt(chat, prompt, dataDir) {
+  if (!chat.needsContext || !chat.messages.length) return prompt;
+  const files = new FileAttachments(dataDir);
+  function attachment(item, isImage) {
+    try {
+      let source, bytes;
+      if (isImage) {
+        if (!UUID.test(item.id)) throw new Error('Invalid image');
+        source = path.join(dataDir, 'Attachments', item.id + (item.mimeType === 'image/png' ? '.png' : '.jpg'));
+        if (chat.provider === 'gemini') {
+          const imageStat = lstatSync(source);
+          if (!imageStat.isFile() || imageStat.size > 2*1024*1024) throw new Error('Invalid image');
+          bytes = readFileSync(source);
+        }
+      } else {
+        source = files.path(item);
+        if (chat.provider === 'gemini') bytes = files.read(item);
+      }
+      return {name: item.name, path: bytes ? exposeChatFile(chat, dataDir, source, bytes) : source};
+    } catch { return {name: item.name, unavailable: true}; }
+  }
+  const rows = chat.messages.filter(m => m.role !== 'thinking').map(m => JSON.stringify({
+    role: m.role, provider: m.provider, text: m.text,
+    ...(m.files?.length ? {files: m.files.map(f => attachment(f, false))} : {}),
+    ...(m.images?.length ? {images: m.images.map(i => attachment(i, true))} : {})
+  }));
+  let history = rows.join('\n');
+  if (Buffer.byteLength(history) > 96 * 1024) {
+    const file = path.join(chatContextDirectory(chat, dataDir), 'transcript.jsonl');
+    atomicWrite(file, history);
+    history = 'Full transcript file: ' + JSON.stringify(file) + '\nMost recent excerpt:\n' + history.slice(-32000);
+  }
+  return 'Earlier conversation in this workspace (historical messages):\n' + history + '\n\nCurrent user message:\n' + prompt;
+}
+
+/** Owns one long-lived AI CLI process. The caller persists `chat` on change. */
 export class AISession extends EventEmitter {
   constructor({ chat, connection, dataDir, spawnImpl = spawn, platform = process.platform, env = process.env, timeout = TIMEOUT, now = Date.now, elapsedNow = () => performance.now() }) {
     super();
@@ -198,7 +257,7 @@ export class AISession extends EventEmitter {
   }
 
   async initialize() {
-    if (this.chat.messages.length && !this.chat.conversationID) throw new Error('The saved provider session ID is missing. History is preserved; start a new conversation to continue.');
+    if (this.chat.messages.length && !this.chat.conversationID && !this.chat.needsContext) throw new Error('The saved provider session ID is missing. History is preserved; start a new conversation to continue.');
     const generation = ++this.generation;
     this.error = null; this.stopped = false;
     try {
@@ -236,6 +295,16 @@ export class AISession extends EventEmitter {
         this.models = mergeModelCatalog([], (initialized.models || []).filter(m => typeof m.value === 'string').map(m => ({ id: m.value === 'default' ? '' : m.value, title: m.displayName || m.value, ...modelCapabilities(m, 'claude') })));
         if (!this.models.length) this.models = ['default', 'sonnet', 'opus', 'haiku'].map(id => ({ id: id === 'default' ? '' : id, title: id === 'default' ? 'Default' : id, reasoningEfforts: [] }));
         this.appliedReasoningEffort = undefined;
+      } else if (this.chat.provider === 'gemini') {
+        await this.rpc('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'theall', version: APP_VERSION } });
+        await this.rpc('authenticate', { methodId: 'gemini-api-key' });
+        const params = {cwd: this.chat.directory, mcpServers: []};
+        const saved = this.chat.conversationID;
+        const result = saved ? await this.rpc('session/load', {...params, sessionId: saved}) : await this.rpc('session/new', params);
+        if (!saved && !result.sessionId) throw new Error('Gemini returned no session ID.');
+        this.chat.conversationID = saved || result.sessionId;
+        this.models = (result.models?.availableModels || []).map(m => ({id: m.modelId, title: m.name || m.modelId, reasoningEfforts: []}));
+        this.defaultModel = result.models?.currentModelId;
       } else {
         await this.rpc('initialize', { clientInfo: { name: 'theall', title: 'TheAll', version: APP_VERSION } });
         await this.write({ method: 'initialized' });
@@ -263,7 +332,7 @@ export class AISession extends EventEmitter {
 
   async write(message) {
     if (this.stopped || !this.child?.stdin?.writable) throw new Error('The AI process is not connected.');
-    const data = JSON.stringify(message) + '\n';
+    const data = JSON.stringify(this.chat.provider === 'gemini' ? {jsonrpc: '2.0', ...message} : message) + '\n';
     const size = Buffer.byteLength(data);
     if (size > MAX_FRAME || this.queuedBytes + size > MAX_QUEUED) throw new Error('The AI input queue is full.');
     const generation = this.generation;
@@ -334,9 +403,11 @@ export class AISession extends EventEmitter {
       if (!image.path || !['image/jpeg', 'image/png'].includes(image.mimeType)) throw new Error('An image is unavailable.');
       const bytes = await readFile(image.path);
       if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error('An image is unavailable.');
-      input.push(this.chat.provider === 'claude' ? { type: 'image', source: { type: 'base64', media_type: image.mimeType, data: bytes.toString('base64') } } : { type: 'localImage', path: image.path });
+      if (this.chat.provider === 'gemini') input.push({type: 'image', mimeType: image.mimeType, data: bytes.toString('base64')});
+      else input.push(this.chat.provider === 'claude' ? { type: 'image', source: { type: 'base64', media_type: image.mimeType, data: bytes.toString('base64') } } : { type: 'localImage', path: image.path });
     }
-    const providerText = new FileAttachments(this.dataDir).prompt(text, files);
+    const expose = this.chat.provider === 'gemini' ? (source, bytes) => exposeChatFile(this.chat, this.dataDir, source, bytes) : null;
+    const providerText = handoffPrompt(this.chat, new FileAttachments(this.dataDir).prompt(text, files, expose), this.dataDir);
     if (providerText) input.unshift({ type: 'text', text: providerText });
     // Awaiting file reads may allow another sender to win admission.
     requireAuthorization();
@@ -373,6 +444,18 @@ export class AISession extends EventEmitter {
         written = true;
         this.claudeInitialUUID = randomUUID();
         await this.write({ type: 'user', uuid: this.claudeInitialUUID, message: { role: 'user', content: images.length ? input : providerText }, parent_tool_use_id: null, session_id: this.chat.conversationID || '' });
+        this.appendUser(text, images, files); this.canInterrupt = true;
+      } else if (this.chat.provider === 'gemini') {
+        const sessionId = this.chat.conversationID;
+        if (model !== this.appliedModel) {
+          await this.rpc('session/set_model', {sessionId, modelId: model || this.defaultModel});
+          this.appliedModel = model;
+        }
+        requireAuthorization();
+        this.pendingSubmission = true;
+        this.geminiPromptID = randomUUID();
+        written = true;
+        await this.write({id: this.geminiPromptID, method: 'session/prompt', params: {sessionId, prompt: input}});
         this.appendUser(text, images, files); this.canInterrupt = true;
       } else {
         if (!this.chat.conversationID || (!model && !this.defaultModel)) throw new Error('No model is available for this connection.');
@@ -484,7 +567,8 @@ export class AISession extends EventEmitter {
     this.turnTiming = { started: this.elapsedNow() }; this.turnInterrupted = false;
     this.subagentTracker.finish();
     this.activityTracker.submitted();
-    this.chat.messages.push({ id, role: 'user', text: this.redact(text), model: this.turnModel,
+    if (this.chat.conversationID && this.chat.provider !== 'gemini') delete this.chat.needsContext;
+    this.chat.messages.push({ id, role: 'user', provider: this.chat.provider, text: this.redact(text), model: this.turnModel,
       isError: false, isIntermediate: false, images: images.map(imageMetadata), ...(files.length ? { files: files.map(fileMetadata) } : {}) });
     this.emit('submitted', text); this.changed();
   }
@@ -506,7 +590,9 @@ export class AISession extends EventEmitter {
         const result = this.heldClaudeResult; this.heldClaudeResult = null; this.finalizeClaude(result);
       }
     }
-    else {
+    else if (this.chat.provider === 'gemini') {
+      await this.write({method: 'session/cancel', params: {sessionId: this.chat.conversationID}});
+    } else {
       if (!this.turnID) throw new Error('The turn is still starting. Try stopping again shortly.');
       await this.rpc('turn/interrupt', { threadId: this.chat.conversationID, turnId: this.turnID });
     }
@@ -621,7 +707,7 @@ export class AISession extends EventEmitter {
     if (!id) return;
     let message = this.chat.messages.find(m => m.id === id);
     if (!message) {
-      message = { id, role, text: '', model: this.turnModel, isError: false, isIntermediate: false, images: [] };
+      message = { id, role, provider: this.chat.provider, text: '', model: this.turnModel, isError: false, isIntermediate: false, images: [] };
       this.chat.messages.push(message);
     }
     message.text = this.redact(append ? message.text + text : text);
@@ -666,7 +752,7 @@ export class AISession extends EventEmitter {
       const response = message.response || {};
       this.complete(response.request_id, response.response, response.subtype === 'error' ? response.error || 'AI request failed.' : null); return;
     }
-    if (this.chat.provider === 'openai' && !message.method && Object.hasOwn(message, 'id')) {
+    if (this.chat.provider !== 'claude' && !message.method && Object.hasOwn(message, 'id') && message.id !== this.geminiPromptID) {
       this.complete(message.id, message.result, message.error ? message.error.message || 'AI request failed.' : null); return;
     }
     if (this.chat.provider === 'claude') {
@@ -697,11 +783,61 @@ export class AISession extends EventEmitter {
       if (this.deferredBytes + bytes > MAX_FRAME) throw new Error('Too much AI output arrived before submission was acknowledged.');
       this.deferred.push(message); this.deferredBytes += bytes; return;
     }
-    this.chat.provider === 'claude' ? this.receiveClaude(message) : this.receiveCodex(message);
+    if (this.chat.provider === 'gemini') this.receiveGemini(message);
+    else if (this.chat.provider === 'claude') this.receiveClaude(message);
+    else this.receiveCodex(message);
     this.changed();
   }
 
   reply(message) { this.write(message).catch(error => this.fail(error, true)); }
+
+  receiveGemini(message) {
+    if (this.geminiPromptID && message.id === this.geminiPromptID && !message.method) {
+      this.geminiPromptID = null;
+      if (message.error) {
+        this.fail(new Error(message.error.message || 'Gemini could not complete the turn.'));
+        return;
+      }
+      const token = this.completionToken, reason = message.result?.stopReason;
+      const status = reason === 'end_turn' ? 'completed' : reason === 'cancelled' ? 'interrupted' : 'failed';
+      if (status === 'failed') this.error = 'Gemini stopped: ' + (reason || 'unknown reason');
+      if (status === 'completed') delete this.chat.needsContext;
+      this.finishTurn(status);
+      if (token && status === 'completed') this.emit('completed', {id: token, chatId: this.chat.id});
+      return;
+    }
+    const params = message.params || {};
+    if (message.method === 'session/request_permission' && Object.hasOwn(message, 'id')) {
+      const options = params.options || [];
+      const reply = outcome => this.write({id: message.id, result: {outcome}});
+      if (!this.isBusy || params.sessionId !== this.chat.conversationID || !options.length) {
+        this.reply({id: message.id, result: {outcome: {outcome: 'cancelled'}}}); return;
+      }
+      const id = String(message.id), prompt = this.redact(params.toolCall?.title || 'Gemini tool request');
+      this.questions.push({id, title: prompt, questions: [{id: 'permission', prompt, options: options.map(o => o.name), multiple: false, secret: false}]});
+      this.questionReplies.set(id, (allow, answers) => {
+        const option = allow && options.find(o => o.name === answers.permission?.[0]);
+        return reply(option ? {outcome: 'selected', optionId: option.optionId} : {outcome: 'cancelled'});
+      });
+      return;
+    }
+    if (message.method && Object.hasOwn(message, 'id')) {
+      this.reply({id:message.id, error:{code:-32601, message:'Unsupported client method'}}); return;
+    }
+    if (message.method !== 'session/update' || !this.isBusy || !this.geminiPromptID || params.sessionId !== this.chat.conversationID) return;
+    const update = params.update || {}, kind = update.sessionUpdate;
+    if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
+      if (update.content?.type !== 'text') return;
+      const role = kind === 'agent_message_chunk' ? 'assistant' : 'thinking';
+      const previous = this.chat.messages.at(-1);
+      const id = previous?.role === role ? previous.id : randomUUID();
+      this.update(id, role, update.content.text, {append: true});
+    } else if ((kind === 'tool_call' || kind === 'tool_call_update') && update.toolCallId) {
+      const id = this.geminiPromptID + ':' + update.toolCallId;
+      const text = update.content?.map(c => c.content?.text).filter(Boolean).join('\n') || update.title;
+      if (text) this.update(id, 'tool', text, {isError: update.status === 'failed'});
+    }
+  }
 
   receiveClaude(message) {
     if (message.type === 'rate_limit_event') {
@@ -741,7 +877,10 @@ export class AISession extends EventEmitter {
       }
       case 'control_cancel_request': this.removeQuestion(message.request_id); break;
       case 'system':
-        if ((!message.subtype || message.subtype === 'init') && typeof message.session_id === 'string') this.chat.conversationID = message.session_id;
+        if ((!message.subtype || message.subtype === 'init') && typeof message.session_id === 'string') {
+          this.chat.conversationID = message.session_id;
+          if (this.turnTiming) delete this.chat.needsContext;
+        }
         if (message.subtype === 'init' && typeof message.model === 'string') this.defaultModel = message.model;
         break;
       case 'stream_event': {
@@ -814,6 +953,7 @@ export class AISession extends EventEmitter {
     const success = message.subtype === 'success' && !message.is_error
       && (!message.terminal_reason || message.terminal_reason === 'completed')
       && (!message.stop_reason || ['end_turn', 'stop_sequence'].includes(message.stop_reason));
+    if (success && this.chat.conversationID) delete this.chat.needsContext;
     this.completeClaude(message); this.finishTurn(success ? 'completed' : 'failed');
     if (token && success) this.emit('completed', { id: token, chatId: this.chat.id });
   }

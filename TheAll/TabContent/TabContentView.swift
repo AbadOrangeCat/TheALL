@@ -342,7 +342,7 @@ final class TabContentView: NSView {
                 self?.sessionTitleStore?.nameTerminal(id, fromPrompt: prompt)
             }
             pane.session.onActivityChanged = { [weak self, weak pane] activity in
-                let agent: HookMessage.Agent = pane?.session.chat?.provider == .openai ? .codex : .claude
+                guard let agent = pane?.session.chat?.provider.statusAgent else { return }
                 self?.statusStore?.record(activity, terminalId: id, agent: agent)
             }
         }

@@ -2,6 +2,51 @@ import XCTest
 import Sparkle
 @testable import TheAll
 
+@MainActor
+final class ReleaseHighlightsTests: XCTestCase {
+    private func manifest(_ version: String) -> Data {
+        Data("""
+        {"version":"\(version)","locales":{
+          "en":{"title":"What's new","dismiss":"OK","items":["A","B"],"macos":["C","D"]},
+          "zh-Hans":{"title":"本次更新","dismiss":"知道了","items":["更新一"]}}}
+        """.utf8)
+    }
+
+    func testUpgradeAppearsOnceAcrossWindowsAndRelaunches() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func launch(_ version: String, existing: Bool = true) -> ReleaseHighlights {
+            ReleaseHighlights(version: version, defaults: defaults, hasPreviousWorkspaces: existing)
+        }
+
+        let fresh = launch("0.1.9", existing: false)
+        XCTAssertNil(fresh.take(language: "en", manifest: { self.manifest("0.1.9") }))
+        XCTAssertNil(launch("0.1.9").take(language: "en", manifest: { self.manifest("0.1.9") }))
+        let upgrade = launch("0.1.10")
+        let otherWindow = launch("0.1.10")
+        let notes = upgrade.take(language: "fr", manifest: { self.manifest("0.1.10") })
+        XCTAssertEqual(notes?.bullets, ["A", "B", "C"])
+        XCTAssertEqual(notes?.dismiss, "OK")
+        XCTAssertNil(otherWindow.take(language: "fr", manifest: { self.manifest("0.1.10") }))
+        XCTAssertNil(launch("0.1.8").take(language: "fr", manifest: { self.manifest("0.1.8") }))
+        XCTAssertNil(launch("0.1.10").take(language: "fr", manifest: { self.manifest("0.1.10") }))
+        XCTAssertEqual(launch("0.2.0").take(language: "zh_CN", manifest: { self.manifest("0.2.0") })?.bullets, ["更新一"])
+    }
+
+    func testLegacyInstallOnlyConsumesNotesForTheInstalledVersion() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = ReleaseHighlights(version: "1.0.0", defaults: defaults, hasPreviousWorkspaces: true)
+        XCTAssertNil(legacy.take(language: "en", manifest: { nil }))
+        XCTAssertNil(legacy.take(language: "en", manifest: { Data("bad".utf8) }))
+        XCTAssertNil(legacy.take(language: "en", manifest: { self.manifest("0.9.0") }))
+        XCTAssertEqual(legacy.take(language: "zh-Hans", manifest: { self.manifest("1.0.0") })?.title, "本次更新")
+        XCTAssertNil(legacy.take(language: "en", manifest: { self.manifest("1.0.0") }))
+    }
+}
+
 final class UpdateStoreTests: XCTestCase {
 
     func testDefaultStateIsIdle() {

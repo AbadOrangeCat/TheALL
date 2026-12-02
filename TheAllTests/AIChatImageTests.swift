@@ -70,7 +70,8 @@ final class AIChatImageTests: XCTestCase {
         let pipe = Transport()
         let chat = AIChatSession(provider: provider, model: "model-a", directory: "/tmp", transport: pipe, imageStore: store)
         chat.start(AILaunchConfiguration(command: "fixture", environment: [:], executable: "/usr/bin/true"))
-        pipe.respond()
+        pipe.respond(provider == .gemini ? ["protocolVersion": 1] : [:])
+        if provider == .gemini { pipe.respond(); pipe.respond(["sessionId": "same-acp", "models": ["currentModelId": "model-a"]]) }
         if provider == .openai { pipe.respond(["data": []]); pipe.respond(["thread": ["id": "same-thread"]]) }
         XCTAssertTrue(chat.isReady)
         return (chat, pipe)
@@ -285,7 +286,7 @@ final class AIChatImageTests: XCTestCase {
         XCTAssertFalse(chat.isBusy)
     }
 
-    func testRemotePhotoOnlyPreservesDesktopDraftForBothProviders() throws {
+    func testRemotePhotoOnlyPreservesDesktopDraftForEveryProvider() throws {
         for provider in AIProvider.allCases {
             let store = try store(), desktop = try store.importImage(data: fixture(), name: "desktop.jpg")
             let remote = try store.importImage(data: fixture(), name: "phone.jpg")
@@ -365,9 +366,8 @@ final class AIChatImageTests: XCTestCase {
 
     @MainActor func testInstalledCLIsSendPhotosToOfflineGateway() throws {
         for provider in AIProvider.allCases {
-            let binary = "/opt/homebrew/bin/" + provider.executable
-            guard FileManager.default.isExecutableFile(atPath: binary) else {
-                throw XCTSkip("Install Claude Code and Codex for offline protocol coverage")
+            guard let binary = AILaunchConfiguration.resolveCLI(provider) else {
+                throw XCTSkip("Install " + provider.tool + " for offline protocol coverage")
             }
             let directory = try root()
             let gateway = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/ai_gateway.py")
@@ -385,9 +385,12 @@ final class AIChatImageTests: XCTestCase {
             wait(5) { FileManager.default.fileExists(atPath: portFile.path) }
             let port = try String(contentsOf: portFile, encoding: .utf8)
             let endpoint = "http://127.0.0.1:" + port + (provider == .openai ? "/v1" : "")
+            let model = provider == .gemini ? "gemini-2.5-flash" : "fixture-one"
             var configuration = try AILaunchConfiguration.make(provider: provider,
-                connection: AIConnection(apiKey: "fake-local-photo-key", baseURL: endpoint, model: "fixture-one"), executable: binary)
+                connection: AIConnection(apiKey: "fake-local-photo-key", baseURL: endpoint, model: model), executable: binary)
             configuration.environment["HOME"] = directory.path
+            configuration.environment["GEMINI_CLI_HOME"] = directory.path
+            configuration.environment["GEMINI_TELEMETRY_ENABLED"] = "false"
             configuration.environment["CLAUDE_CONFIG_DIR"] = directory.appendingPathComponent("claude").path
             let codexDirectory = directory.appendingPathComponent("codex")
             try FileManager.default.createDirectory(at: codexDirectory, withIntermediateDirectories: true)
@@ -397,7 +400,7 @@ final class AIChatImageTests: XCTestCase {
             let store = AIChatImageStore(directory: directory.appendingPathComponent("images"))
             let photo = try store.importImage(data: fixture(), name: "offline.jpg")
             let expectedHash = SHA256.hash(data: try store.data(for: photo)).map { String(format: "%02x", $0) }.joined()
-            let chat = AIChatSession(provider: provider, model: "fixture-one", directory: directory.path, imageStore: store)
+            let chat = AIChatSession(provider: provider, model: model, directory: directory.path, imageStore: store)
             defer { chat.stop() }
             chat.start(configuration)
             wait(20) { chat.isReady || chat.errorMessage != nil }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import os from 'node:os';
@@ -156,3 +156,65 @@ for (const provider of ['claude', 'openai']) {
 
   });
 }
+
+test('installed Gemini CLI sends the handed-off transcript to a loopback API and resumes it after reopening', {
+  skip: !process.env.THEALL_TEST_GEMINI_CLI, timeout: 90000,
+}, async t => {
+  const {createServer} = await import('node:http');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'theall-gemini-integration-'));
+  const workspace = path.join(root, 'workspace');
+  await mkdir(workspace);
+  const chatID = randomUUID(), files = new FileAttachments(root);
+  const file = files.import([{name:'note.txt', data:Buffer.from('handed-over-file-contents').toString('base64')}]).files[0];
+  const context = path.join(root, 'ChatContext', createHash('sha256').update(chatID).digest('hex'));
+  const requests = [];
+  let readFixture = false;
+  const gateway = createServer(async (req, res) => {
+    const body = []; for await (const chunk of req) body.push(chunk);
+    if (req.url.includes('generateContent') || req.url.includes('streamGenerateContent')) {
+      const request = JSON.parse(Buffer.concat(body).toString());
+      requests.push(request);
+      const streaming = req.url.includes('streamGenerateContent');
+      let parts = [{text:'Local fixture answer'}];
+      if (streaming && !readFixture && JSON.stringify(request.contents).includes('continue-fixture')) {
+        readFixture = true;
+        const readFile = request.tools?.flatMap(tool => tool.functionDeclarations || []).find(fn => fn.name === 'read_file');
+        const fileArgument = (readFile?.parametersJsonSchema || readFile?.parameters)?.required?.[0] || 'file_path';
+        parts = [path.basename(files.path(file)), 'transcript.jsonl'].map((name, i) => ({functionCall: {
+          id:'fixture-read-' + i, name:'read_file', args:{[fileArgument]:path.join(context, name)}
+        }}));
+      }
+      const response = {candidates: [{content: {role: 'model', parts}, finishReason: 'STOP'}]};
+      res.writeHead(200, {'content-type': streaming ? 'text/event-stream' : 'application/json'});
+      res.end(streaming ? 'data: ' + JSON.stringify(response) + '\n\n' : JSON.stringify(response));
+    } else { res.writeHead(200, {'content-type':'application/json'}); res.end(JSON.stringify({totalTokens:32})); }
+  });
+  await new Promise(resolve => gateway.listen(0, '127.0.0.1', resolve));
+  let session;
+  t.after(async () => { await session?.close(); await new Promise(resolve => gateway.close(resolve)); await rm(root, {recursive:true, force:true}); });
+  const chat = {id:chatID, directory:workspace, provider:'gemini', model:'gemini-2.5-flash',
+    messages:[{id:randomUUID(), provider:'claude', role:'user', files:[file], text:'handoff-fixture-number-19'},
+      {id:randomUUID(), provider:'claude', role:'assistant', text:'Long earlier answer. '.repeat(6000)}], needsContext:true};
+  const options = {chat, dataDir:root, connection:{executable:process.env.THEALL_TEST_GEMINI_CLI,
+    apiKey:'fake-loopback-only', baseURL:'http://127.0.0.1:' + gateway.address().port},
+    env: {...process.env, HOME:root, USERPROFILE:root, GEMINI_TELEMETRY_ENABLED:'false'}};
+  session = new AISession(options);
+  async function send(text) {
+    await session.start(); await session.send({text});
+    await until(() => !session.isBusy, 30000);
+    assert.equal(session.error, null);
+    assert.equal(chat.messages.at(-1).text, 'Local fixture answer');
+  }
+  await send('continue-fixture');
+  const savedID = chat.conversationID;
+  const toolResults = requests.flatMap(r => r.contents.flatMap(c => c.parts.map(p => p.functionResponse).filter(Boolean)));
+  assert.ok(toolResults.some(r => JSON.stringify(r).includes('handed-over-file-contents')), 'Gemini must read the previous provider’s file');
+  assert.ok(toolResults.some(r => JSON.stringify(r).includes('handoff-fixture-number-19')), 'Gemini must read the full saved transcript');
+  await session.close(); session = new AISession(options);
+  await send('resume-fixture');
+  assert.equal(chat.conversationID, savedID);
+  assert.ok(requests.some(r => {
+    const text = JSON.stringify(r.contents);
+    return text.includes('resume-fixture') && text.includes('Local fixture answer') && text.includes('handoff-fixture-number-19');
+  }));
+});

@@ -40,7 +40,8 @@ export function mergePage(previous, incoming) {
   if (!previous || previous.id !== incoming.id || incoming.total < previous.total ||
       (previous.bootID && incoming.bootID && previous.bootID !== incoming.bootID)) return incoming;
   const slots = new Map();
-  previous.messages.forEach((message, offset) => slots.set(previous.start + offset, message));
+  previous.messages.forEach((message, offset) => slots.set(previous.start + offset,
+    previous.provider !== incoming.provider && !message.provider ? {...message, provider: previous.provider} : message));
   // Late-visible errors or restored transcripts can shift absolute indices.
   // Drop stale pages rather than splicing messages from different revisions.
   for (const [offset, message] of incoming.messages.entries()) {

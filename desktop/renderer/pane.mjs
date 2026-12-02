@@ -41,11 +41,11 @@ async function chooseFolder(){if(chat.selectedChat?.isBusy||chat.pending)return;
 $('directory').onclick=()=>chooseFolder().catch(report);$('directory').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();chooseFolder().catch(report);}};
 document.addEventListener('pointerdown',()=>shell.active(id));window.addEventListener('focus',()=>shell.active(id));
 let lastSetupSignature='',returnedToChooser=false;
-const providerInfo={claude:{title:'Claude',tool:'Claude Code',icon:'sparkle',url:'https://api.anthropic.com'},openai:{title:'OpenAI',tool:'Codex',icon:'command',url:'https://api.openai.com/v1'}};
+const providerInfo={claude:{title:'Claude',tool:'Claude Code',icon:'sparkle',url:'https://api.anthropic.com'},openai:{title:'OpenAI',tool:'Codex',icon:'command',url:'https://api.openai.com/v1'},gemini:{title:'Gemini',tool:'Gemini CLI',icon:'sparkles',url:'https://generativelanguage.googleapis.com'}};
 // Chat header (AIChatView.swift): the tool name and its connection settings, once a chat can run.
-const header=node('header','desktop-chat-header'),headerTitle=node('span','desktop-chat-title'),headerSettings=node('button','desktop-chat-settings');
-header.hidden=true;headerSettings.type='button';headerSettings.onclick=()=>shell.openSettings('agents');header.append(icon('sparkles'),headerTitle,headerSettings);$('chat-area').before(header);
-function updateHeader(current,ready){header.hidden=!ready;headerTitle.textContent=providerInfo[current?.provider]?.tool||'AI';const label=t('ai.settings');if(headerSettings.textContent!==label)headerSettings.replaceChildren(icon('slider.horizontal.3'),node('span','',label));}
+const header=node('header','desktop-chat-header'),headerSettings=node('button','desktop-chat-settings');
+header.hidden=true;headerSettings.type='button';headerSettings.onclick=()=>shell.openSettings('agents');header.append(icon('sparkles'), $('chat-provider'),headerSettings);$('chat-area').before(header);
+function updateHeader(current,ready){header.hidden=!ready;const label=t('ai.settings');if(headerSettings.textContent!==label)headerSettings.replaceChildren(icon('slider.horizontal.3'),node('span','',label));}
 function heading(title,detail){const box=node('div','setup-heading');box.append(node('h2','',title),node('p','',detail));return box;}
 // Provider chooser and connection form, laid out like AITerminalPaneView.swift.
 function showSetupIfNeeded(force=false){
@@ -75,7 +75,7 @@ function showSetupIfNeeded(force=false){
  }else{
   const brand=node('div','setup-brand'),logo=node('img');logo.src='/icons/icon-192.png';logo.alt='';logo.width=logo.height=24;brand.append(logo,node('span','','TheAll'));
   const choices=node('div','provider-options');
-  for(const provider of ['claude','openai']){
+  for(const provider of Object.keys(providerInfo)){
    const info=providerInfo[provider],card=node('div','provider-card'+(setupProvider===provider?' active':'')),main=node('button','provider-main'),copy=node('span','provider-copy'),settings=node('button','provider-settings');
    copy.append(node('strong','',info.title),node('small','',info.tool));main.type='button';main.append(icon(info.icon,'icon provider-icon'),copy,icon('arrow.right','icon provider-arrow'));
    settings.type='button';settings.title=t('ai.settings');settings.setAttribute('aria-label',`${info.tool} · ${settings.title}`);settings.append(icon('slider.horizontal.3'));settings.onclick=()=>shell.openSettings('agents');

@@ -23,6 +23,13 @@
   </header>
   <dialog id="edit-dialog"><form id="edit-form"><h2 id="edit-title"></h2><label id="edit-label" for="edit-value"></label><input id="edit-value" autocomplete="off" required maxlength="120"><div class="dialog-buttons"><button id="edit-cancel" type="button" data-text="cancel">Cancel</button><button class="primary" type="submit" data-text="save">Save</button></div></form></dialog>
   <dialog id="confirm-dialog"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-description"></p><div class="dialog-buttons"><button value="cancel" data-text="cancel">Cancel</button><button value="confirm" class="danger" data-text="delete">Delete</button></div></form></dialog>
+  <dialog id="release-highlights" aria-labelledby="release-title" aria-describedby="release-items">
+    <form method="dialog">
+      <h2 id="release-title"></h2>
+      <ul id="release-items"></ul>
+      <div class="dialog-buttons"><button class="primary" id="release-dismiss" autofocus></button></div>
+    </form>
+  </dialog>
   <dialog id="phone-dialog"><div class="dialog-heading"><h2 data-text="connectPhone">Connect phone</h2><button class="icon-button" id="close-phone" data-icon="xmark" aria-label="Close"></button></div><div id="phone-content"></div></dialog>
   <menu id="context-menu" hidden></menu>
 </body></html>

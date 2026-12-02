@@ -14,6 +14,7 @@ import { RelayClient } from './relay.mjs';
 import { loadLANIdentity } from './tls.mjs';
 import { PushNotifications } from './web-push.mjs';
 import { APP_VERSION } from './version.mjs';
+import { newerVersion } from './updater.mjs';
 import { FileAttachments, fileMetadata } from './attachments.mjs';
 import { nameFromPrompt } from './naming.mjs';
 
@@ -36,7 +37,7 @@ function cookie(headers, name) {
 }
 const visible = chat => chat.messages.filter(m => (m.role !== 'tool' || m.isError) && (m.text.trim() || m.images?.length || m.files?.length));
 const cleanImage = image => Object.fromEntries(['id','name','mimeType','width','height'].map(k => [k, image[k]]));
-const cleanMessage = m => ({ id: m.id, role: m.role, text: m.text, model: m.model || '', isError: !!m.isError,
+const cleanMessage = m => ({ id: m.id, role: m.role, ...(m.provider ? { provider: m.provider } : {}), text: m.text, model: m.model || '', isError: !!m.isError,
   isIntermediate: !!m.isIntermediate, isSteering: m.isSteering === true, images: (m.images || []).map(cleanImage), files: (m.files || []).map(fileMetadata),
   ...(m.completedAt ? { completedAt: m.completedAt, durationMs: m.durationMs, completionStatus: m.completionStatus } : {}),
   ...(m.reasoningEffort ? { reasoningEffort: m.reasoningEffort, reasoningEffortVerified: m.reasoningEffortVerified === true } : {}) });
@@ -67,19 +68,21 @@ function directory(value) {
 
 export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, decrypt, selectDirectory,
   normalizeImage, pushSender, Session = AISession, Relay = RelayClient, networkInterfaces = os.networkInterfaces, version = APP_VERSION }) {
-  const store = new Store(dataDir, { encrypt, decrypt }), state = store.state;
+  const store = new Store(dataDir, { encrypt, decrypt, releaseVersion: version }), state = store.state;
+  const hasNewRelease = () => !state.lastSeenRelease || newerVersion(version, state.lastSeenRelease);
   const attachments = new FileAttachments(store.directory);
   const sessions = new Map(), starting = new Map(), receipts = new Map(), pending = new Set(), events = new Set();
   const metadataCache = new Map(), relayTransitions = new Set();
   // Finished turns not yet viewed on the desktop: chat id → 'completed' | 'failed'. In memory only, like the Mac.
   const unread = new Map();
+  const updatingChats = new Set();
   const providerGenerations = new Map(), changingProviders = new Set(), sessionGenerations = new WeakMap();
   const bootID = randomUUID(), desktopToken = token();
   const entryGeneration = { desktop: 0, lan: 0, relay: 0 };
   let desktopServer, lanServer, relay, relayState = { state: 'stopped', connected: false }, invitation, attempts = [], closed = false;
   let saveTimer, eventTimer, storageError, relayKeysPromise, relayConfiguration=0, lanTransition=Promise.resolve();
   let updateInstalling = false;
-  const updateBusy = () => pending.size > 0 || starting.size > 0 || changingProviders.size > 0 || [...sessions.values()].some(s => s.isBusy || s.questions?.length);
+  const updateBusy = () => pending.size > 0 || updatingChats.size > 0 || starting.size > 0 || changingProviders.size > 0 || [...sessions.values()].some(s => s.isBusy || s.questions?.length);
   const notifications = new PushNotifications({ store, save, send: pushSender, authorized: (record, chatId) => {
     if (closed || !(lanServer?.origin === record.origin || (relay?.origin === record.origin && relayState.connected))) return false;
     const device = state.devices.find(d => d.id === record.deviceId && d.origin === record.origin && d.expiresAt > Date.now());
@@ -157,6 +160,7 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
   }
   async function ensureSession(chat) {
     demand(!closed && store.owner(chat.id), 'Conversation was closed', 409);
+    demand(!updatingChats.has(chat.id), 'Conversation settings are changing', 409);
     demand(!changingProviders.has(chat.provider), 'AI connection is being changed', 409);
     const providerGeneration=providerGenerations.get(chat.provider)||0;
     const currentConnection=()=>!changingProviders.has(chat.provider)&&(providerGenerations.get(chat.provider)||0)===providerGeneration;
@@ -165,7 +169,7 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
     if (existing?.isReady && sessionGenerations.get(existing)===providerGeneration) return existing;
     const promise = (async () => {
       if (existing) await existing.close();
-      demand(providers.has(chat.provider), 'Select Claude or OpenAI in this conversation first', 409);
+      demand(providers.has(chat.provider), 'Select an AI provider in this conversation first', 409);
       const connection = await store.readSecret(chat.provider);
       demand(currentConnection(), 'AI connection changed before startup', 409);
       demand(!closed && store.owner(chat.id), 'Conversation was closed', 409);
@@ -320,7 +324,7 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
       if (route === '/api/chats') {
         if (device.access.workspaceId) demand(input.workspaceId === device.access.workspaceId,'Workspace access denied',403);
         if (input.workspaceId) demand(state.workspaces.some(w => w.id === input.workspaceId && allowed(device,w.id)),'Workspace not found',404);
-      } else { demand(parts.length === 4 && parts[1] === 'chats' && ['send','steer','answer','interrupt'].includes(parts[3]),'Not found',404); getChat(parts[2],device); }
+      } else { demand(parts.length === 4 && parts[1] === 'chats' && ['send','steer','answer','interrupt','provider'].includes(parts[3]),'Not found',404); getChat(parts[2],device); }
       const key = `${device.id}:${input.requestId}`, fingerprint = hash(route + JSON.stringify(canonical(input)));
       if (receipts.has(key)) { const saved = receipts.get(key); demand(saved.fingerprint === fingerprint,'Request ID was already used for another action',409); return saved.response; }
       if (pending.has(key)) throw new APIError(409,'This request is still running','request_pending');
@@ -330,7 +334,7 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
       try {
         demand(!storageError,'Conversation storage is unavailable',503);
         if (route === '/api/chats') {
-          demand(providers.has(input.provider),'Choose Claude or OpenAI');
+          demand(providers.has(input.provider),'Choose an AI provider');
           const connection=await store.readSecret(input.provider);demand(connection,'Save this AI connection in desktop Settings first',409);
           stillAuthorized();
           const dir = directory(input.directory), model = input.model === undefined ? connection.model : selectedModel(input.model);
@@ -343,9 +347,14 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
           save(); changed(); response=json({id:chat.id,workspaceId:workspace.id,access:device.access},201);
         } else {
           const chat = getChat(parts[2],device), action = parts[3];
-          if (action === 'send' || action === 'steer') {
+          if (action === 'provider') {
+            demand(providers.has(input.provider), 'Choose an AI provider');
+            demand(input.expectedProvider === undefined || input.expectedProvider === chat.provider, 'AI provider changed; refresh this chat', 409);
+            await updateChat(chat, {provider: input.provider}, stillAuthorized);
+          } else if (action === 'send' || action === 'steer') {
             demand(typeof input.text === 'string' && Buffer.byteLength(input.text) <= 128*1024,'Message is too long');
             demand(input.text.trim() || input.images?.length || input.files?.length,'Enter a message or attach a file or photo'); selectedModel(input.model);
+            demand(input.provider === undefined || input.provider === chat.provider, 'AI provider changed; review the conversation before sending', 409);
             const steering = action === 'steer';
             if (steering) demand(input.model === undefined && input.reasoningEffort === undefined,'A steering message uses the running task’s model and thinking level');
             const session = steering ? sessions.get(chat.id) : await ensureSession(chat); stillAuthorized(); getChat(chat.id,device);
@@ -357,7 +366,7 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
               files = attachments.import(input.files).files;
               stillAuthorized(); getChat(chat.id,device);
               await session[steering ? 'steer' : 'send']({text:input.text,images,files,steerToken:input.steerToken,...(!steering ? {model:input.model ?? chat.model,reasoningEffort:input.reasoningEffort ?? chat.reasoningEffort ?? ''} : {}),stillAuthorized:()=>{
-                try { stillAuthorized();getChat(chat.id,device);return sessions.get(chat.id)===session&&!changingProviders.has(chat.provider)&&sessionGenerations.get(session)===(providerGenerations.get(chat.provider)||0); } catch { return false; }
+                try { stillAuthorized();getChat(chat.id,device);return sessions.get(chat.id)===session&&!updatingChats.has(chat.id)&&!changingProviders.has(chat.provider)&&sessionGenerations.get(session)===(providerGenerations.get(chat.provider)||0); } catch { return false; }
               }}); retain=true;actionAccepted=true;
               const owner=store.owner(chat.id);
               if(owner?.needsAutomaticName) { owner.name=(input.text.trim().split(/\r?\n/)[0] || files[0]?.name || 'Photos').slice(0,48); owner.needsAutomaticName=false; }
@@ -457,6 +466,20 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
     demand(!closed,'TheAll is closing',503);
     demand(!updateInstalling || ['draft.save','draft.get','settings.get','workspace.metadata','mobile.info','mobile.devices','chat.seen'].includes(method), 'TheAll is installing an update', 503);
     switch(method){
+      case 'update.highlights': {
+        if (!hasNewRelease()) return null;
+        const manifest = JSON.parse(await fs.promises.readFile(path.join(webRoot, 'release-highlights.json'), 'utf8'));
+        if (manifest.version !== version) return null;
+        const notes = manifest.locales[payload.locale] || manifest.locales.en;
+        return { title: notes.title, dismiss: notes.dismiss, items: notes.items.slice(0, 3) };
+      }
+      case 'update.highlightsShown': {
+        if (hasNewRelease()) {
+          state.lastSeenRelease = version;
+          save();
+        }
+        return { ok: true };
+      }
       case 'settings.get':return{...state.settings,version,connections:Object.fromEntries([...providers].map(p=>[p,store.publicConnection(p)])),mobile:{url:lanServer?.origin||null,relay:relayState}};
       case 'settings.save':{
         const settings={...state.settings};
@@ -533,17 +556,7 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
       case 'pane.close':{const[w,t]=tabFor(payload);demand(terminalIDs(t.layout).includes(payload.terminalId),'Pane not found',404);t.layout=removeLeaf(t.layout,payload.terminalId)||leaf(store.newChat().id);try{save();notify();}finally{await stopChat(payload.terminalId);}return{ok:true};}
       case 'pane.resize':{const[,t]=tabFor(payload);demand(Array.isArray(payload.path)&&payload.path.length<=16&&payload.path.every(i=>i===0||i===1),'Invalid split path');let n=t.layout;for(const i of payload.path){demand(n.type==='split','Invalid split path');n=i===0?n.first:n.second;}
         demand(n.type==='split'&&Number.isFinite(payload.ratio)&&payload.ratio>=0.1&&payload.ratio<=0.9,'Invalid split ratio');n.ratio=payload.ratio;save();return{ok:true};}
-      case 'chat.update':{const chat=store.chat(payload.id);demand(!sessions.get(chat.id)?.isBusy&&!sessions.get(chat.id)?.questions?.length,'Wait for the current reply',409);
-        if(payload.provider!==undefined){demand(providers.has(payload.provider),'Unknown AI provider');demand(!chat.messages.length||payload.provider===chat.provider,'Start a new conversation to change AI provider');demand(await store.readSecret(payload.provider),'Save this AI connection in Settings first',409);}
-        const dir=payload.directory===undefined?chat.directory:directory(payload.directory);
-        const model=payload.model===undefined?(payload.provider&&payload.provider!==chat.provider?(await store.readSecret(payload.provider)).model:chat.model):selectedModel(payload.model);
-        const changingProvider = payload.provider && payload.provider !== chat.provider;
-        const catalog = changingProvider ? mergeModelCatalog(state.settings.models?.[payload.provider] || [], state.settings.modelCapabilities?.[payload.provider] || []) : modelCatalog(chat);
-        const previousEffort = chat.reasoningEffort || '', defaultModel = changingProvider ? undefined : sessions.get(chat.id)?.defaultModel;
-        const target = catalog.find(m => m.id === model) || (!model && catalog.find(m => m.id === defaultModel));
-        const reasoningEffort = selectedReasoningEffort(catalog,model,payload.reasoningEffort ?? (!changingProvider && target?.reasoningEfforts?.includes(previousEffort) ? previousEffort : ''),defaultModel);
-        await stopChat(chat.id);if(payload.provider!==undefined)chat.provider=payload.provider;chat.directory=dir;
-        if(chat.draft?.model===chat.model)chat.draft.model=model;chat.model=model;chat.reasoningEffort=reasoningEffort;save();notify();return{ok:true};}
+      case 'chat.update': return updateChat(store.chat(payload.id), payload);
       case 'draft.get':{const draft=store.chat(payload.id).draft||{text:'',images:[],model:'',reasoningEffort:''};return {...draft,...(draft.files?{files:attachments.hydrate(draft.files)}:{})};}
       case 'draft.save':{const chat=store.chat(payload.id);demand(typeof payload.text==='string'&&Buffer.byteLength(payload.text)<=128*1024,'Draft is too long');
         const images=payload.images||[];demand(Array.isArray(images)&&images.length<=4&&JSON.stringify(images).length<=3*1024*1024,'Draft images are too large');
@@ -572,6 +585,47 @@ export async function createRuntime({ dataDir, webRoot, desktopRoot, encrypt, de
       default:throw new APIError(400,'Unsupported desktop action');
     }
   }
+  async function updateChat(chat, payload, stillAuthorized = () => {}) {
+    const session = sessions.get(chat.id);
+    demand(!updatingChats.has(chat.id) && !starting.has(chat.id) && !session?.isBusy && !session?.questions?.length,
+      'Wait for the current reply', 409);
+    updatingChats.add(chat.id);
+    try {
+      const provider = payload.provider ?? chat.provider;
+      let connection;
+      if (payload.provider !== undefined) {
+        demand(providers.has(provider), 'Unknown AI provider');
+        connection = await store.readSecret(provider);
+        demand(connection && !changingProviders.has(provider), 'Save this AI connection in Settings first', 409);
+      }
+      const changedProvider = provider !== chat.provider;
+      const dir = payload.directory === undefined ? chat.directory : directory(payload.directory);
+      const model = payload.model === undefined ? (changedProvider ? connection.model : chat.model) : selectedModel(payload.model);
+      const catalog = changedProvider ? mergeModelCatalog(state.settings.models?.[provider] || [], state.settings.modelCapabilities?.[provider] || []) : modelCatalog(chat);
+      const defaultModel = changedProvider ? undefined : session?.defaultModel;
+      const target = catalog.find(m => m.id === (model || defaultModel));
+      const previousEffort = chat.reasoningEffort || '';
+      const effort = selectedReasoningEffort(catalog, model, payload.reasoningEffort ??
+        (!changedProvider && target?.reasoningEfforts?.includes(previousEffort) ? previousEffort : ''), defaultModel);
+      stillAuthorized();
+      await stopChat(chat.id);
+      stillAuthorized();
+      demand(store.owner(chat.id), 'Conversation was closed', 409);
+      if (changedProvider) {
+        for (const message of chat.messages) message.provider ||= chat.provider;
+        chat.needsContext = chat.messages.length > 0;
+        chat.conversationID = null;
+        delete chat.codexAppliedReasoningEffort;
+      }
+      if (chat.draft && (changedProvider || chat.draft.model === chat.model)) {
+        chat.draft.model = model; chat.draft.reasoningEffort = effort;
+      }
+      Object.assign(chat, { provider, model, directory: dir, reasoningEffort: effort });
+      save(); notify();
+      return {ok: true};
+    } finally { updatingChats.delete(chat.id); }
+  }
+
   async function changeConnection(provider,operation){
     demand(providers.has(provider),'Unknown AI provider');
     demand(!changingProviders.has(provider),'This AI connection is already being changed',409);

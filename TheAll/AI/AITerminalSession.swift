@@ -67,15 +67,15 @@ final class AITerminalSession {
             if let connection = try credentials.load(for: provider) {
                 draft = connection
                 hasSavedConnection = true
-                if !edit { try launch(connection, save: false) }
+                if !edit { try launch(connection, for: provider, save: false) }
             }
         } catch { errorMessage = error.localizedDescription }
     }
 
     func saveAndLaunch() {
-        guard !isRunning else { return }
+        guard !isRunning, let provider else { return }
         errorMessage = nil
-        do { try launch(draft, save: true) }
+        do { try launch(draft, for: provider, save: true) }
         catch { errorMessage = error.localizedDescription }
     }
 
@@ -84,13 +84,38 @@ final class AITerminalSession {
         _ = try makeLaunch(provider, connection.validated(for: provider))
     }
 
-    private func launch(_ connection: AIConnection, save: Bool) throws {
-        guard let provider else { return }
+    /// Return false when this provider needs connection setup. Keep the current chat
+    /// live until both the destination credential and its executable are available.
+    func switchProvider(to target: AIProvider) throws -> Bool {
+        guard let chat else { return false }
+        if target == chat.provider { return true }
+        guard !chat.hasPendingWorkForUpdate, !UpdateStore.shared.blocksNewMessages else { throw AIConnectionError.chatBusy }
+        guard let connection = try credentials.load(for: target) else { return false }
+        try launch(connection, for: target, save: false)
+        return true
+    }
+
+    func connectionEditor(for target: AIProvider) -> AITerminalSession {
+        let editor = AITerminalSession(credentials: credentials, makeLaunch: makeLaunch, loadModels: loadModels)
+        editor.directory = directory
+        editor.theme = theme
+        editor.locale = locale
+        editor.choose(target, edit: true)
+        return editor
+    }
+
+    private func launch(_ connection: AIConnection, for provider: AIProvider, save: Bool) throws {
         let validated = try connection.validated(for: provider)
         // Check CLI availability before saving. A failed Keychain write never
         // launches a session that falsely claims its credentials were saved.
         let configuration = try makeLaunch(provider, validated)
         if save { try credentials.save(validated, for: provider) }
+        if self.provider != provider {
+            cancelModels()
+            catalogModels = []
+            modelError = nil
+        }
+        self.provider = provider
         hasSavedConnection = true
         draft = AIConnection(apiKey: "")
         activeConnection = validated
@@ -102,10 +127,17 @@ final class AITerminalSession {
     func startChat(_ configuration: AILaunchConfiguration, directory: String,
                    transport: any AIChatTransport = AIChatProcess()) {
         guard let provider, let activeConnection else { return }
-        let snapshot = savedChat?.provider == provider ? savedChat : nil
+        if let previous = chat, previous.provider != provider {
+            savedChat = previous.snapshot
+            previous.onStateChanged = nil
+            previous.onActivityChanged = nil
+            previous.onTurnCompleted = nil
+            previous.stop()
+            self.chat = nil
+        }
         let chat = self.chat ?? AIChatSession(provider: provider, model: activeConnection.model,
-            directory: directory, transport: transport, restoring: snapshot,
-            imageStore: historyStore?.imageStore ?? .shared, fileStore: historyStore?.fileStore)
+            directory: directory, transport: transport, restoring: savedChat,
+            imageStore: historyStore?.imageStore ?? .shared, fileStore: historyStore?.fileStore, terminalID: terminalID)
         self.chat = chat
         self.directory = chat.directory
         chat.onFirstMessageSubmitted = { [weak self] in self?.onFirstMessageSubmitted?($0) }
@@ -138,7 +170,7 @@ final class AITerminalSession {
         directory = snapshot.directory
         chat = AIChatSession(provider: snapshot.provider, model: snapshot.model,
                              directory: snapshot.directory, transport: transport, restoring: snapshot,
-                             imageStore: historyStore?.imageStore ?? .shared, fileStore: historyStore?.fileStore)
+                             imageStore: historyStore?.imageStore ?? .shared, fileStore: historyStore?.fileStore, terminalID: terminalID)
         chat?.onStateChanged = { [weak self] in self?.saveHistory() }
         chat?.onTurnCompleted = { [weak self] in self?.onTurnCompleted?($0) }
         chat?.onActivityChanged = { [weak self] in self?.onActivityChanged?($0) }

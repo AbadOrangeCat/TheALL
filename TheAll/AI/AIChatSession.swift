@@ -288,6 +288,7 @@ struct AIChatMessage: Identifiable, Codable, Equatable {
     let id: String
     let role: Role
     var text: String
+    var provider: AIProvider?
     var model: String = ""
     var isError = false
     /// Set only after a successful reply identifies this as turn progress.
@@ -305,11 +306,11 @@ struct AIChatMessage: Identifiable, Codable, Equatable {
         (role != .tool || isError) && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty)
     }
 
-    private enum CodingKeys: String, CodingKey { case id, role, text, model, isError, isIntermediate, isSteering, images, files, completedAt, durationMs, completionStatus, reasoningEffort, reasoningEffortVerified }
+    private enum CodingKeys: String, CodingKey { case id, role, text, provider, model, isError, isIntermediate, isSteering, images, files, completedAt, durationMs, completionStatus, reasoningEffort, reasoningEffortVerified }
 
-    init(id: String, role: Role, text: String, model: String = "", isError: Bool = false,
+    init(id: String, role: Role, text: String, provider: AIProvider? = nil, model: String = "", isError: Bool = false,
          isIntermediate: Bool = false, isSteering: Bool = false, images: [AIChatImage] = [], files: [AIChatFile] = [], completedAt: String? = nil, durationMs: Double? = nil, completionStatus: String? = nil) {
-        self.id = id; self.role = role; self.text = text; self.model = model
+        self.id = id; self.role = role; self.text = text; self.provider = provider; self.model = model
         self.isError = isError; self.isIntermediate = isIntermediate; self.isSteering = isSteering; self.images = images; self.files = files
         self.completedAt = completedAt; self.durationMs = durationMs; self.completionStatus = completionStatus
     }
@@ -318,6 +319,7 @@ struct AIChatMessage: Identifiable, Codable, Equatable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
         role = try values.decode(Role.self, forKey: .role)
+        provider = try values.decodeIfPresent(AIProvider.self, forKey: .provider)
         text = try values.decode(String.self, forKey: .text)
         model = try values.decodeIfPresent(String.self, forKey: .model) ?? ""
         isError = try values.decodeIfPresent(Bool.self, forKey: .isError) ?? false
@@ -387,6 +389,10 @@ final class AIChatSession {
     @ObservationIgnored private var codexAppliedReasoningEffort: String?
     private(set) var showsModelChangeHint = false
     private(set) var messages: [AIChatMessage] = []
+    /// Transcript prefix that has yet to reach the new provider successfully.
+    private var handoffMessageCount = 0
+    private let handoff: AIChatHandoff
+    @ObservationIgnored private var geminiModel: String?
     private(set) var subagents: [AIChatSubagent] = []
     @ObservationIgnored private var subagentTracker = AIChatSubagentTracker()
 
@@ -537,7 +543,7 @@ final class AIChatSession {
     @ObservationIgnored private var isStartingForUpdate = false
     var hasPendingWorkForUpdate: Bool {
         isBusy || attachmentImports > 0 || steering != nil || remoteSubmission != nil || !responses.isEmpty || !approvals.isEmpty
-            || pendingClaudeWrite || (isStartingForUpdate && errorMessage == nil)
+            || pendingPromptWrite || (isStartingForUpdate && errorMessage == nil)
     }
     private var attachmentImports = 0
     func beginAttachmentImport() -> Bool {
@@ -551,7 +557,7 @@ final class AIChatSession {
     var canSteer: Bool {
         !UpdateStore.shared.blocksNewMessages && isReady && isBusy && canInterrupt && !turnWasInterrupted
             && approvals.isEmpty && steering == nil && !steeringUncertain && remoteSubmission == nil
-            && !pendingClaudeWrite && taskToken != nil && completionToken != nil
+            && !pendingPromptWrite && taskToken != nil && completionToken != nil
             && (provider == .claude ? claudeSupportsSteering : turnID != nil)
     }
     var canSend: Bool {
@@ -580,9 +586,9 @@ final class AIChatSession {
     @ObservationIgnored private var codexMessagePhases: [String: String] = [:]
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var transportGeneration = UUID()
-    @ObservationIgnored private var pendingClaudeWrite = false
-    @ObservationIgnored private var deferredClaudeMessages: [[String: Any]] = []
-    @ObservationIgnored private var deferredClaudeBytes = 0
+    @ObservationIgnored private var pendingPromptWrite = false
+    @ObservationIgnored private var deferredPromptMessages: [[String: Any]] = []
+    @ObservationIgnored private var deferredPromptBytes = 0
     @ObservationIgnored private var hasSubmittedFirstMessage = false
     @ObservationIgnored private var secrets: [String] = []
     enum RemoteSubmissionResult: Equatable { case accepted, rejected, uncertain }
@@ -591,7 +597,7 @@ final class AIChatSession {
 
     init(provider: AIProvider, model: String, directory: String,
          transport: any AIChatTransport = AIChatProcess(), restoring snapshot: AIChatSnapshot? = nil,
-         imageStore: AIChatImageStore = .shared, fileStore: AIChatFileStore? = nil) {
+         imageStore: AIChatImageStore = .shared, fileStore: AIChatFileStore? = nil, terminalID: UUID? = nil) {
         self.provider = provider
         self.model = model
         self.appliedClaudeModel = model
@@ -599,17 +605,28 @@ final class AIChatSession {
         self.transport = transport
         self.imageStore = imageStore
         self.fileStore = fileStore ?? AIChatFileStore(directory: imageStore.directory.deletingLastPathComponent().appendingPathComponent("FileAttachments"))
+        self.handoff = AIChatHandoff(directory: self.fileStore.directory.deletingLastPathComponent()
+            .appendingPathComponent("Handoffs").appendingPathComponent((terminalID ?? UUID()).uuidString))
         if let snapshot, snapshot.provider == provider {
-            self.directory = snapshot.directory
             self.model = snapshot.model
             self.appliedClaudeModel = snapshot.model
             self.reasoningEffort = snapshot.reasoningEffort
             self.codexAppliedReasoningEffort = snapshot.codexAppliedReasoningEffort ?? (provider == .openai && !snapshot.reasoningEffort.isEmpty ? snapshot.reasoningEffort : nil)
+            self.conversationID = snapshot.conversationID
+            self.handoffMessageCount = min(max(0, snapshot.handoffMessageCount), snapshot.messages.count)
+        } else if let snapshot {
+            self.handoffMessageCount = snapshot.messages.count
+        }
+        if let snapshot {
+            self.directory = snapshot.directory
             self.input = snapshot.input
             self.draftImages = snapshot.draftImages
             self.draftFiles = snapshot.draftFiles
-            self.messages = snapshot.messages
-            self.conversationID = snapshot.conversationID
+            self.messages = snapshot.messages.map {
+                var message = $0
+                message.provider = message.provider ?? snapshot.provider
+                return message
+            }
             self.hasSubmittedFirstMessage = snapshot.messages.contains { $0.role == .user }
             self.thinkingStartIndex = snapshot.messages.count
         }
@@ -617,7 +634,7 @@ final class AIChatSession {
 
     private var rawSnapshot: AIChatSnapshot {
         AIChatSnapshot(provider: provider, directory: directory, model: model, input: input,
-                       messages: messages, conversationID: conversationID, draftImages: draftImages, draftFiles: draftFiles, reasoningEffort: reasoningEffort, codexAppliedReasoningEffort: codexAppliedReasoningEffort)
+                       messages: messages, conversationID: conversationID, draftImages: draftImages, draftFiles: draftFiles, reasoningEffort: reasoningEffort, codexAppliedReasoningEffort: codexAppliedReasoningEffort, handoffMessageCount: handoffMessageCount)
     }
 
     var snapshot: AIChatSnapshot { rawSnapshot.redacting(secrets) }
@@ -635,7 +652,7 @@ final class AIChatSession {
         if let pending = steering { finishSteering(pending, result: pending.written ? .uncertain : .rejected) }
         completeRemoteSubmission(remoteRequestWasWritten ? .uncertain : .rejected)
         transportGeneration = UUID()
-        clearPendingClaudeWrite()
+        clearPendingWrite()
         claudeSupportsSteering = false
         claudeInitialUserID = nil
         responses.removeAll()
@@ -654,10 +671,10 @@ final class AIChatSession {
         stopped = false
         isReady = false
         errorMessage = nil
-        secrets = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "THEALL_OPENAI_API_KEY"]
+        secrets = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "THEALL_OPENAI_API_KEY", "GEMINI_API_KEY"]
             .compactMap { configuration.environment[$0] }.filter { !$0.isEmpty }
         let sessionID = sessionID ?? conversationID
-        guard sessionID != nil || messages.isEmpty else {
+        guard sessionID != nil || messages.isEmpty || handoffMessageCount > 0 else {
             errorMessage = L10n.string("ai.history.missingSession")
             return
         }
@@ -667,7 +684,7 @@ final class AIChatSession {
             if let pending = self.steering { self.finishSteering(pending, result: pending.written ? .uncertain : .rejected) }
             self.transportGeneration = UUID()
             self.quotaWindows.removeAll()
-            self.clearPendingClaudeWrite()
+            self.clearPendingWrite()
             self.isReady = false
             self.isStartingForUpdate = false
             if self.errorMessage == nil, self.isBusy || status != 0 { self.errorMessage = L10n.string("ai.chat.exit", status) }
@@ -680,9 +697,15 @@ final class AIChatSession {
         }
         do {
             var launch = configuration.chatConfiguration(for: provider)
+            if provider == .gemini {
+                try handoff.prepare()
+                launch.arguments += ["--include-directories", handoff.directory.path]
+            }
             if let sessionID, provider == .claude { launch.arguments += ["--resume", sessionID] }
             try transport.start(launch, directory: directory)
             switch provider {
+            case .gemini:
+                try startGemini(resuming: sessionID)
             case .claude:
                 try control("initialize", fields: ["hooks": NSNull()]) { [weak self] result in
                     self?.initialized(result)
@@ -718,8 +741,14 @@ final class AIChatSession {
             return false
         }
         if path == directory, isReady { return true }
-        if provider == .claude {
-            guard conversationID != nil || messages.isEmpty else { return false }
+        if provider != .openai {
+            // Gemini CLI looks up saved sessions by workspace. A new cwd needs
+            // a fresh session seeded from the same local transcript.
+            if provider == .gemini, path != directory {
+                handoffMessageCount = messages.count
+                conversationID = nil
+            }
+            guard conversationID != nil || messages.isEmpty || handoffMessageCount > 0 else { return false }
             transport.onMessage = nil
             transport.onExit = nil
             transport.stop()
@@ -733,6 +762,156 @@ final class AIChatSession {
             start(launch, resuming: conversationID)
         } else { directory = path }
         return true
+    }
+
+    private func startGemini(resuming sessionID: String?) throws {
+        let params: [String: Any] = ["protocolVersion": 1, "clientCapabilities": [:] as [String: Any],
+                                     "clientInfo": ["name": "theall", "version": "0.1.0"]]
+        try rpc("initialize", params: params) { [weak self] response in
+            guard let self else { return }
+            do {
+                let result = try response.get()
+                guard result["protocolVersion"] as? Int == 1 else { throw ChatError.protocolError }
+                try self.rpc("authenticate", params: ["methodId": "gemini-api-key"]) { [weak self] auth in
+                    guard let self else { return }
+                    do {
+                        _ = try auth.get()
+                        try self.openGeminiSession(resuming: sessionID)
+                    } catch { self.fail(error) }
+                }
+            } catch { self.fail(error) }
+        }
+    }
+
+    private func openGeminiSession(resuming sessionID: String?) throws {
+        var params: [String: Any] = ["cwd": directory, "mcpServers": [] as [Any]]
+        params["sessionId"] = sessionID
+        try rpc(sessionID == nil ? "session/new" : "session/load", params: params) { [weak self] response in
+            guard let self else { return }
+            do {
+                let result = try response.get()
+                guard let id = sessionID ?? result["sessionId"] as? String, !id.isEmpty else { throw ChatError.protocolError }
+                self.conversationID = id
+                let models = result["models"] as? [String: Any]
+                self.geminiModel = models?["currentModelId"] as? String
+                self.defaultModel = self.geminiModel
+                self.backendModels = (models?["availableModels"] as? [[String: Any]] ?? []).compactMap {
+                    guard let id = $0["modelId"] as? String else { return nil }
+                    return AIModelOption(id: id, title: $0["name"] as? String ?? id)
+                }
+                self.isStartingForUpdate = false
+                self.isReady = true
+            } catch { self.fail(error) }
+        }
+    }
+
+    private func sendGemini(_ prompt: String, providerPrompt: String, imageInputs: [[String: Any]],
+                            images: [AIChatImage], files: [AIChatFile], clearsComposer: Bool,
+                            stillAuthorized: @escaping () -> Bool) throws {
+        guard let conversationID else { throw ChatError.protocolError }
+        let selected = turnModel.isEmpty ? defaultModel : turnModel
+        let submit: () throws -> Void = { [weak self] in
+            guard let self else { return }
+            guard stillAuthorized() else { self.finishTurn(); self.completeRemoteSubmission(.rejected); return }
+            var content = imageInputs
+            if !providerPrompt.isEmpty { content.insert(["type": "text", "text": providerPrompt], at: 0) }
+            // ACP responds to session/prompt only after generation finishes.
+            // A prompt can validly run well beyond the setup RPC timeout.
+            let id = UUID().uuidString
+            let generation = self.transportGeneration
+            self.responses[id] = { [weak self] result in
+                guard let self else { return }
+                do {
+                    let value = try result.get()
+                    let reason = value["stopReason"] as? String
+                    if reason == "cancelled" { self.turnWasInterrupted = true }
+                    self.clearApprovals()
+                    self.reportedTurnSuccess = reason == "end_turn"
+                    self.recordTurnCompletion(success: reason == "end_turn")
+                    self.finishTurn()
+                } catch {
+                    self.clearApprovals()
+                    if clearsComposer { self.restoreDraft(prompt, images: images, files: files) }
+                    self.fail(error)
+                }
+            }
+            self.pendingPromptWrite = true
+            do {
+                if self.remoteSubmission != nil { self.remoteRequestWasWritten = true }
+                try self.transport.send(["jsonrpc": "2.0", "id": id, "method": "session/prompt",
+                                         "params": ["sessionId": conversationID, "prompt": content]]) { [weak self] result in
+                    guard let self, self.transportGeneration == generation else { return }
+                    switch result {
+                    case .success:
+                        self.didSubmit(prompt, images: images, files: files, clearsComposer: clearsComposer)
+                        self.canInterrupt = true
+                        self.completeRemoteSubmission(.accepted)
+                        self.replayDeferredMessages()
+                    case .failure(let error):
+                        self.responses[id] = nil
+                        self.clearPendingWrite()
+                        self.fail(error)
+                    }
+                }
+            } catch {
+                self.responses[id] = nil
+                self.clearPendingWrite()
+                self.remoteRequestWasWritten = false
+                throw error
+            }
+        }
+        if let selected, selected != geminiModel {
+            try rpc("session/set_model", params: ["sessionId": conversationID, "modelId": selected]) { [weak self] response in
+                do {
+                    _ = try response.get()
+                    self?.geminiModel = selected
+                    try submit()
+                } catch { self?.fail(error) }
+            }
+        } else { try submit() }
+    }
+
+    private func receiveGemini(_ message: [String: Any]) {
+        if resolveRPC(message) { return }
+        guard let method = message["method"] as? String else { return }
+        let params = message["params"] as? [String: Any] ?? [:]
+        let current = isBusy && params["sessionId"] as? String == conversationID
+        if let id = message["id"] {
+            if method == "session/request_permission" {
+                let options = params["options"] as? [[String: Any]] ?? []
+                // Follow the session's explicit choice for this action only.
+                let key = String(describing: id)
+                if current, let allow = options.first(where: { $0["kind"] as? String == "allow_once" })?["optionId"] as? String {
+                    let title = (params["toolCall"] as? [String: Any])?["title"] as? String ?? method
+                    approvals.append(.init(id: key, title: sanitized(title)))
+                    approvalReplies[key] = { [weak self] approved, _ in
+                        let outcome = approved ? ["outcome": "selected", "optionId": allow] : ["outcome": "cancelled"]
+                        try self?.transport.send(["jsonrpc": "2.0", "id": id, "result": ["outcome": outcome]])
+                    }
+                } else {
+                    try? transport.send(["jsonrpc": "2.0", "id": id, "result": ["outcome": ["outcome": "cancelled"]]])
+                }
+            } else {
+                try? transport.send(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Unsupported request: " + method]])
+            }
+            return
+        }
+        // session/load can replay the entire conversation before its response.
+        guard current, method == "session/update", let update = params["update"] as? [String: Any], let taskToken else { return }
+        switch update["sessionUpdate"] as? String {
+        case "agent_message_chunk", "agent_thought_chunk":
+            guard let text = (update["content"] as? [String: Any])?["text"] as? String else { return }
+            let role: AIChatMessage.Role = update["sessionUpdate"] as? String == "agent_message_chunk" ? .assistant : .thinking
+            updateMessage(id: taskToken + "-" + role.rawValue, role: role, text: text, append: true)
+        case "tool_call", "tool_call_update":
+            guard let id = update["toolCallId"] as? String else { return }
+            let status = update["status"] as? String
+            let kind = update["kind"] as? String
+            let station = ["read": "files", "edit": "files", "delete": "files", "move": "files", "search": "files", "fetch": "network"][kind ?? ""] ?? "shell"
+            recordTool(id: id, station: station, finished: status == "completed" || status == "failed", failed: status == "failed")
+            if let title = update["title"] as? String { updateMessage(id: id, role: .tool, text: sanitized(title), isError: status == "failed") }
+        default: break
+        }
     }
 
     private func startCodexThread(resuming sessionID: String?) {
@@ -817,12 +996,19 @@ final class AIChatSession {
         thinkingStartIndex = messages.count
         isBusy = true
         errorMessage = nil
-        if !files.isEmpty {
+        if !files.isEmpty || handoffMessageCount > 0 {
+            let history = Array(messages.prefix(handoffMessageCount))
+            let imagesStore = imageStore
+            let handoff = self.handoff
+            let scoped = provider == .gemini
             let generation = transportGeneration
             let store = fileStore
             Task { @MainActor [weak self] in
                 do {
-                    let providerPrompt = try await Task.detached(priority: .userInitiated) { try store.prompt(prompt, files: files) }.value
+                    let providerPrompt = try await Task.detached(priority: .userInitiated) {
+                        let current = try store.prompt(prompt, files: files, scope: scoped ? handoff : nil)
+                        return try handoff.prompt(history: history, current: current, images: imagesStore, files: store, scopedAttachments: scoped)
+                    }.value
                     guard let self, !self.stopped, self.transportGeneration == generation else { return }
                     guard stillAuthorized() else { self.finishTurn(); self.completeRemoteSubmission(.rejected); return }
                     _ = self.writeSubmission(prompt, providerPrompt: providerPrompt, images: images, files: files,
@@ -850,6 +1036,8 @@ final class AIChatSession {
                 if provider == .claude {
                     imageInputs.append(["type": "image", "source": ["type": "base64", "media_type": image.mimeType,
                         "data": data.base64EncodedString()]])
+                } else if provider == .gemini {
+                    imageInputs.append(["type": "image", "mimeType": image.mimeType, "data": data.base64EncodedString()])
                 } else {
                     imageInputs.append(["type": "localImage", "path": try imageStore.url(for: image).path])
                 }
@@ -876,7 +1064,7 @@ final class AIChatSession {
                         // not clear the draft or acknowledge a remote send until
                         // the complete JSON line has actually been written.
                         if self.remoteSubmission != nil { self.remoteRequestWasWritten = true }
-                        self.pendingClaudeWrite = true
+                        self.pendingPromptWrite = true
                         do {
                             let messageID = UUID().uuidString
                             self.claudeInitialUserID = messageID
@@ -888,18 +1076,16 @@ final class AIChatSession {
                                     self.didSubmit(prompt, images: images, files: files, clearsComposer: clearsComposer)
                                     self.canInterrupt = true
                                     self.completeRemoteSubmission(.accepted)
-                                    let queued = self.deferredClaudeMessages
-                                    self.clearPendingClaudeWrite()
-                                    queued.forEach { self.receive($0) }
+                                    self.replayDeferredMessages()
                                 case .failure(let error):
-                                    self.clearPendingClaudeWrite()
+                                    self.clearPendingWrite()
                                     self.fail(error)
                                 }
                             }
                         } catch {
                             // A synchronous throw means no write was queued.
                             self.remoteRequestWasWritten = false
-                            self.clearPendingClaudeWrite()
+                            self.clearPendingWrite()
                             throw error
                         }
                     } catch { self.fail(error) }
@@ -949,6 +1135,9 @@ final class AIChatSession {
                 }
                 if appliedClaudeModel == selected { applyEffort(.success([:])) }
                 else { try control("set_model", fields: ["model": selected.isEmpty ? NSNull() : selected as Any], completion: applyEffort) }
+            } else if provider == .gemini {
+                try sendGemini(prompt, providerPrompt: providerPrompt, imageInputs: imageInputs, images: images, files: files,
+                               clearsComposer: clearsComposer, stillAuthorized: stillAuthorized)
             } else {
                 guard stillAuthorized() else {
                     finishTurn()
@@ -996,11 +1185,7 @@ final class AIChatSession {
                         }
                         rejectedSynchronously = !written
                         if clearsComposer, written {
-                            if self.input.isEmpty { self.input = prompt }
-                            let present = Set(self.draftImages.map(\.id))
-                            self.draftImages = images.filter { !present.contains($0.id) } + self.draftImages
-                            let presentFiles = Set(self.draftFiles.map(\.id))
-                            self.draftFiles = files.filter { !presentFiles.contains($0.id) } + self.draftFiles
+                            self.restoreDraft(prompt, images: images, files: files)
                         }
                         self.fail(error)
                     }
@@ -1016,11 +1201,19 @@ final class AIChatSession {
         return true
     }
 
+    private func restoreDraft(_ prompt: String, images: [AIChatImage], files: [AIChatFile]) {
+        if input.isEmpty { input = prompt }
+        let present = Set(draftImages.map(\.id))
+        draftImages = images.filter { !present.contains($0.id) } + draftImages
+        let presentFiles = Set(draftFiles.map(\.id))
+        draftFiles = files.filter { !presentFiles.contains($0.id) } + draftFiles
+    }
+
     private func didSubmit(_ prompt: String, images: [AIChatImage], files: [AIChatFile], clearsComposer: Bool) {
         subagentTracker.endTurn(); publishSubagents()
         recordUserActivity()
-        if provider == .claude { acceptSubmittedTurn() }
-        messages.append(AIChatMessage(id: UUID().uuidString, role: .user, text: prompt, images: images, files: files))
+        if provider != .openai { acceptSubmittedTurn() }
+        messages.append(AIChatMessage(id: UUID().uuidString, role: .user, text: prompt, provider: provider, images: images, files: files))
         if clearsComposer, input == prompt { input = "" }
         if clearsComposer {
             let submitted = Set(images.map(\.id))
@@ -1032,7 +1225,7 @@ final class AIChatSession {
         // acknowledgement still applies to the following message.
         if model == turnModel { showsModelChangeHint = false }
         revision += 1
-        if provider == .claude { notifyFirstMessage(prompt, images: images, files: files) }
+        if provider != .openai { notifyFirstMessage(prompt, images: images, files: files) }
     }
 
     private final class SteeringSubmission {
@@ -1098,7 +1291,7 @@ final class AIChatSession {
                 guard !self.stopped, self.isReady, self.isBusy, self.taskToken == pending.token,
                       !self.turnWasInterrupted, self.approvals.isEmpty, stillAuthorized(), !UpdateStore.shared.blocksNewMessages
                 else { self.finishSteering(pending, result: .rejected, error: ChatError.backend(L10n.string("ai.chat.steerUnavailable"))); return }
-                self.messages.append(AIChatMessage(id: pending.id, role: .user, text: prompt, isSteering: true, images: images, files: files))
+                self.messages.append(AIChatMessage(id: pending.id, role: .user, text: prompt, provider: self.provider, isSteering: true, images: images, files: files))
                 self.revision += 1
                 pending.written = true
                 if provider == .claude {
@@ -1189,6 +1382,8 @@ final class AIChatSession {
                     case .failure(let error): self.errorMessage = error.localizedDescription
                     }
                 }
+            } else if provider == .gemini, let conversationID {
+                try transport.send(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": conversationID]])
             } else if let conversationID, let turnID {
                 try rpc("turn/interrupt", params: ["threadId": conversationID, "turnId": turnID]) { [weak self] result in
                     if case .failure(let error) = result { self?.errorMessage = error.localizedDescription }
@@ -1214,7 +1409,7 @@ final class AIChatSession {
         if isBusy { turnWasInterrupted = true }
         if let pending = steering { finishSteering(pending, result: pending.written ? .uncertain : .rejected) }
         transportGeneration = UUID()
-        clearPendingClaudeWrite()
+        clearPendingWrite()
         completeRemoteSubmission(remoteRequestWasWritten ? .uncertain : .rejected)
         onStateChanged?()
         stopped = true
@@ -1260,7 +1455,9 @@ final class AIChatSession {
         let id = UUID().uuidString
         responses[id] = completion
         timeout(id)
-        do { try transport.send(["id": id, "method": method, "params": params]) }
+        var request: [String: Any] = ["id": id, "method": method, "params": params]
+        if provider == .gemini { request["jsonrpc"] = "2.0" }
+        do { try transport.send(request) }
         catch { responses[id] = nil; throw error }
     }
 
@@ -1292,6 +1489,10 @@ final class AIChatSession {
     private func recordTurnCompletion(success: Bool) {
         guard let token = completionToken, turnStartedAt != nil else { return }
         completionToken = nil // Consume before callbacks; duplicate results cannot notify.
+        if success, !turnWasInterrupted, conversationID != nil, handoffMessageCount > 0 {
+            handoffMessageCount = 0
+            onStateChanged?()
+        }
         if let index = currentTurnRange.last(where: { messages[$0].role == .assistant && !messages[$0].isIntermediate && messages[$0].isVisibleInTranscript }) {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -1416,7 +1617,7 @@ final class AIChatSession {
             messages[index].text = append ? messages[index].text + text : text
             messages[index].isError = messages[index].isError || isError
         } else {
-            messages.append(AIChatMessage(id: id, role: role, text: text, model: role == .assistant ? turnModel : "", isError: isError))
+            messages.append(AIChatMessage(id: id, role: role, text: text, provider: provider, model: role == .assistant ? turnModel : "", isError: isError))
         }
         revision += 1
     }
@@ -1437,19 +1638,19 @@ final class AIChatSession {
 
     private func receive(_ message: [String: Any]) {
         guard !stopped else { return }
-        if provider == .claude, pendingClaudeWrite {
+        if pendingPromptWrite {
             // stdout can race the main-thread write completion. Preserve user
             // -> assistant ordering even when the CLI answers immediately.
-            deferredClaudeBytes += (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
-            guard deferredClaudeBytes <= 16 * 1024 * 1024, deferredClaudeMessages.count < 1024 else {
+            deferredPromptBytes += (try? JSONSerialization.data(withJSONObject: message).count) ?? 0
+            guard deferredPromptBytes <= 16 * 1024 * 1024, deferredPromptMessages.count < 1024 else {
                 transportGeneration = UUID()
-                clearPendingClaudeWrite()
+                clearPendingWrite()
                 transport.stop()
                 isReady = false
                 fail(ChatError.protocolError)
                 return
             }
-            deferredClaudeMessages.append(message)
+            deferredPromptMessages.append(message)
             return
         }
         if let pending = steering, pending.written,
@@ -1463,13 +1664,23 @@ final class AIChatSession {
                 return
             } else { finishSteering(pending, result: .uncertain, error: ChatError.protocolError) }
         }
-        if provider == .claude { receiveClaude(message) } else { receiveCodex(message) }
+        switch provider {
+        case .claude: receiveClaude(message)
+        case .openai: receiveCodex(message)
+        case .gemini: receiveGemini(message)
+        }
     }
 
-    private func clearPendingClaudeWrite() {
-        pendingClaudeWrite = false
-        deferredClaudeMessages.removeAll()
-        deferredClaudeBytes = 0
+    private func replayDeferredMessages() {
+        let queued = deferredPromptMessages
+        clearPendingWrite()
+        queued.forEach { receive($0) }
+    }
+
+    private func clearPendingWrite() {
+        pendingPromptWrite = false
+        deferredPromptMessages.removeAll()
+        deferredPromptBytes = 0
     }
 
     private func cancelClaudeSteer(_ id: String) {
@@ -1682,13 +1893,17 @@ final class AIChatSession {
         }
     }
 
+    private func resolveRPC(_ message: [String: Any]) -> Bool {
+        guard message["method"] == nil, let id = message["id"] as? String,
+              let callback = responses.removeValue(forKey: id) else { return false }
+        if let error = message["error"] as? [String: Any] {
+            callback(.failure(ChatError.backend(sanitized(error["message"] as? String ?? "Unknown error"))))
+        } else { callback(.success(message["result"] as? [String: Any] ?? [:])) }
+        return true
+    }
+
     private func receiveCodex(_ message: [String: Any]) {
-        if let id = message["id"] as? String, let callback = responses.removeValue(forKey: id) {
-            if let error = message["error"] as? [String: Any] {
-                callback(.failure(ChatError.backend(sanitized(error["message"] as? String ?? "Unknown error"))))
-            } else { callback(.success(message["result"] as? [String: Any] ?? [:])) }
-            return
-        }
+        if resolveRPC(message) { return }
         guard let method = message["method"] as? String else { return }
         let params = message["params"] as? [String: Any] ?? [:]
         if let requestID = message["id"] {

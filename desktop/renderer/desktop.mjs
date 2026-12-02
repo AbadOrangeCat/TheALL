@@ -133,10 +133,10 @@ function renderSettings(){
   if(window.queryLocalFonts)content.append(button(t('settings.font.listButton'),async()=>{const fonts=await window.queryLocalFonts();const names=[...new Set(fonts.map(f=>f.family))].sort();list.replaceChildren(...names.map(name=>{const opt=node('option');opt.value=name;return opt;}));font.input.focus();}));
   content.append(rangeSetting('fontSize','settings.font.size',6,72,1,13),toggleSetting('fontThicken','settings.font.thicken'),resetSettings({fontFamily:'Segoe UI',fontSize:13,fontThicken:false}));
  }else if(state.section==='agents'){
-  content.append(node('p','help',t('cliHelp')));for(const provider of ['claude','openai'])content.append(connectionForm(provider));
-  const links=node('div','cli-links');for(const[text,url]of [['Claude Code','https://code.claude.com/docs/en/setup'],['Codex','https://developers.openai.com/codex/windows/']]){const a=node('a','',text);a.href=url;a.target='_blank';a.rel='noreferrer';links.append(a);}content.append(links);
+  content.append(node('p','help',t('cliHelp')));for(const provider of ['claude','openai','gemini'])content.append(connectionForm(provider));
+  const links=node('div','cli-links');for(const[text,url]of [['Claude Code','https://code.claude.com/docs/en/setup'],['Codex','https://developers.openai.com/codex/windows/'],['Gemini CLI','https://geminicli.com/docs/get-started/installation/']]){const a=node('a','',text);a.href=url;a.target='_blank';a.rel='noreferrer';links.append(a);}content.append(links);
  }else if(state.section==='quickActions'){
-  content.append(node('p','help',t('quickHelp')));for(const provider of ['claude','openai']){const row=node('div','setting-row');row.append(node('span','',provider==='claude'?'Claude Code':'Codex'),button(t('newTab'),()=>createTab(provider),'primary'));content.append(row);}
+  content.append(node('p','help',t('quickHelp')));for(const provider of ['claude','openai','gemini']){const row=node('div','setting-row');row.append(node('span','',provider==='gemini'?'Gemini CLI':provider==='claude'?'Claude Code':'Codex'),button(t('newTab'),()=>createTab(provider),'primary'));content.append(row);}
  }else if(state.section==='mobile'){
   content.append(button(t('connectPhone'),()=>openPhone(),'primary'),node('p','help',t('phoneDetail')));renderRelay(content);renderDevices(content);
  }else if(state.section==='shell'){
@@ -151,9 +151,9 @@ function renderSettings(){
  }
 }
 function connectionForm(provider){
- const saved=state.settings.connections?.[provider]||{},box=node('form','setting-group');box.append(node('h3','',provider==='claude'?'Claude Code':'Codex'),node('p','help',t(saved.configured?'configured':'notConfigured')));
+ const saved=state.settings.connections?.[provider]||{},box=node('form','setting-group');box.append(node('h3','',provider==='gemini'?'Gemini CLI':provider==='claude'?'Claude Code':'Codex'),node('p','help',t(saved.configured?'configured':'notConfigured')));
  const key=field(t('apiKey'),'password');key.input.placeholder=saved.configured?t('keepKey'):t('apiKey');key.input.spellcheck=false;
- const base=field(t('baseURL'),'url',saved.baseURL||(provider==='claude'?'https://api.anthropic.com':'https://api.openai.com/v1'));
+ const base=field(t('baseURL'),'url',saved.baseURL||({claude:'https://api.anthropic.com',openai:'https://api.openai.com/v1',gemini:'https://generativelanguage.googleapis.com'}[provider]));
  const model=field(t('model'),'text',saved.model||'');model.input.placeholder=t('defaultModel');model.input.setAttribute('list',`models-${provider}`);const list=node('datalist');list.id=`models-${provider}`;box.append(list);
  const executable=field(t('executable'),'text',saved.executable||'');const bearer=node('label','help'),check=node('input');check.type='checkbox';check.checked=!!saved.useBearerToken;bearer.append(check,document.createTextNode(' '+t('bearer')));
  // Pasting a whole settings block (settings.json, export lines…) fills every recognized field.
@@ -183,7 +183,7 @@ async function openPhone(mode='lan'){
  async function pair(){generate.disabled=true;qr.replaceChildren();message.textContent='';const encrypted=mode==='lan'&&connection.input.value==='encrypted';notice.textContent=t(mode==='relay'?'relayHelp':encrypted?'tlsHelp':'phoneHTTP');certificate.hidden=!encrypted;try{if(mode==='lan')await invoke('mobile.enable',{mode:connection.input.value,...(address.input.value?{address:address.input.value}:{})});const result=await invoke('mobile.pair',{mode,workspaceId:scope.input.value||null,writable:permission.input.value==='write'});const img=node('img');img.src=result.qrDataURL;img.alt=t('connectPhone');qr.append(img,node('p','qr-url',result.url));}catch(e){message.textContent=e.message;}finally{generate.disabled=false;}}
  scope.input.onchange=()=>run(pair);permission.input.onchange=()=>run(pair);connection.input.onchange=()=>run(pair);address.input.onchange=()=>run(pair);await pair();
 }
-function shortcuts(e){if(e.isComposing||!(e.ctrlKey||e.metaKey))return;let action;const key=e.key.toLowerCase();if(key===',')action=()=>showSettings();else if(key==='n')action=createWorkspace;else if(key==='t')action=()=>createTab();else if(key==='w')action=()=>closePane();else if(key==='d')action=()=>split(e.shiftKey?'vertical':'horizontal');else if(/^[1-9]$/.test(key)){const index=Number(key)-1;if(e.altKey){const tab=selectedWorkspace()?.tabs?.[index];if(tab)action=()=>chooseTab(tab.id);}else{const w=state.workspaces[index];if(w)action=()=>chooseWorkspace(w.id);}}else if(e.altKey&&['arrowleft','arrowright'].includes(key)){const ids=terminals(selectedTab()?.layout),index=ids.indexOf(state.activePane),id=ids[(index+(key==='arrowright'?1:ids.length-1))%ids.length];if(id)action=()=>{window.theallDesktop.active(id);document.querySelector(`.pane[data-id="${CSS.escape(id)}"] iframe`)?.contentWindow?.focus();};}else if(e.shiftKey&&['[',']'].includes(key)){const tabs=selectedWorkspace()?.tabs||[],index=tabs.findIndex(v=>v.id===selectedTab()?.id),tab=tabs[(index+(key===']'?1:tabs.length-1))%tabs.length];if(tab)action=()=>chooseTab(tab.id);}if(action){e.preventDefault();run(action);return true;}return false;}
+function shortcuts(e){if($('release-highlights').open||e.isComposing||!(e.ctrlKey||e.metaKey))return;let action;const key=e.key.toLowerCase();if(key===',')action=()=>showSettings();else if(key==='n')action=createWorkspace;else if(key==='t')action=()=>createTab();else if(key==='w')action=()=>closePane();else if(key==='d')action=()=>split(e.shiftKey?'vertical':'horizontal');else if(/^[1-9]$/.test(key)){const index=Number(key)-1;if(e.altKey){const tab=selectedWorkspace()?.tabs?.[index];if(tab)action=()=>chooseTab(tab.id);}else{const w=state.workspaces[index];if(w)action=()=>chooseWorkspace(w.id);}}else if(e.altKey&&['arrowleft','arrowright'].includes(key)){const ids=terminals(selectedTab()?.layout),index=ids.indexOf(state.activePane),id=ids[(index+(key==='arrowright'?1:ids.length-1))%ids.length];if(id)action=()=>{window.theallDesktop.active(id);document.querySelector(`.pane[data-id="${CSS.escape(id)}"] iframe`)?.contentWindow?.focus();};}else if(e.shiftKey&&['[',']'].includes(key)){const tabs=selectedWorkspace()?.tabs||[],index=tabs.findIndex(v=>v.id===selectedTab()?.id),tab=tabs[(index+(key===']'?1:tabs.length-1))%tabs.length];if(tab)action=()=>chooseTab(tab.id);}if(action){e.preventDefault();run(action);return true;}return false;}
 function updateSidebarToggle(){const button=$('toggle-sidebar');button.title=t(document.body.classList.contains('collapsed-sidebar')?'sidebar.show':'sidebar.hide');button.setAttribute('aria-label',button.title);}
 document.addEventListener('keydown',shortcuts);$('toggle-sidebar').onclick=()=>{document.body.classList.toggle('collapsed-sidebar');updateSidebarToggle();};$('collapsed-brand').onclick=()=>showSettings('update');$('collapsed-settings').onclick=()=>showSettings();$('new-workspace').onclick=()=>run(createWorkspace);$('empty-new').onclick=()=>run(createWorkspace);$('new-tab').onclick=()=>run(()=>createTab());$('settings-button').onclick=()=>showSettings();$('version-button').onclick=()=>showSettings('update');$('close-settings').onclick=hideSettings;$('update-shortcut').onclick=()=>run(async()=>{updateState=await invoke('update.install');renderUpdate();});$('phone-shortcut').onclick=()=>run(()=>openPhone());$('close-phone').onclick=()=>$('phone-dialog').close();
 function updateText(){return t(({available:'updateInstall',downloading:'updateDownloading',waiting:'updateWaiting',installing:'updateInstalling',error:'updateFailed',checking:'updateChecking',upToDate:'updateCurrent',disabled:'updateDevelopment'})[updateState.phase]||'updateCheck');}
@@ -202,7 +202,7 @@ function renderUpdate(){
  }
  renderUpdateSettings();
 }
-function cliName(provider){return provider==='openai'?'Codex CLI':'Claude Code CLI';}
+function cliName(provider){return {openai:'Codex CLI',claude:'Claude Code CLI',gemini:'Gemini CLI'}[provider];}
 function cliText(row){
  const key={checking:'updateChecking',current:'updateCurrent',missing:'cliMissing',checkError:'cliCheckError',
    installing:'cliInstalling',manual:'cliManual',available:'updateAvailable',error:'updateFailed'}[row.phase];
@@ -224,10 +224,19 @@ function renderUpdateSettings(){
    checkCLI.disabled=Object.values(cliState).some(r=>['checking','installing'].includes(r.phase));box.append(checkCLI);
  }
 }
+async function showReleaseHighlights() {
+  const notes = await invoke('update.highlights', { locale: getLocale() });
+  if (!notes) return;
+  $('release-title').textContent = notes.title + ' · v' + state.settings.version;
+  $('release-items').replaceChildren(...notes.items.map(text => node('li', '', text)));
+  $('release-dismiss').textContent = notes.dismiss;
+  $('release-highlights').showModal();
+  await invoke('update.highlightsShown');
+}
 async function pollUpdate(){try{const [next,cli]=await Promise.all([invoke('update.status'),invoke('cli.status')]);const signature=JSON.stringify([getLocale(),next,cli]);if(signature!==updateSignature){updateSignature=signature;updateState=next;cliState=cli;renderUpdate();}}catch{}}
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>applySettings());
 // Coming back to the window counts as viewing the selected tab.
 window.addEventListener('focus',()=>refresh().catch(()=>{}));document.addEventListener('visibilitychange',()=>refresh().catch(()=>{}));
 document.documentElement.classList.toggle('mac',/Mac/.test(navigator.platform));
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',iconMarkup(el.dataset.icon)));
-try{state.settings=await invoke('settings.get');const info=await invoke('app.info');state.settings.version=info.version;$('app-version').textContent='v'+info.version;applySettings();await pollUpdate();setInterval(pollUpdate,1000);await refresh();if(!state.workspaces.length)await createWorkspace();setInterval(()=>refresh().catch(error),1500);async function metadata(){for(const w of state.workspaces){try{state.metadata.set(w.id,await invoke('workspace.metadata',{id:w.id}));}catch{}}renderWorkspaces();}metadata();setInterval(metadata,7000);}catch(e){error(e);}
+try{state.settings=await invoke('settings.get');const info=await invoke('app.info');state.settings.version=info.version;$('app-version').textContent='v'+info.version;applySettings();await pollUpdate();setInterval(pollUpdate,1000);await refresh();if(!state.workspaces.length)await createWorkspace();setInterval(()=>refresh().catch(error),1500);async function metadata(){for(const w of state.workspaces){try{state.metadata.set(w.id,await invoke('workspace.metadata',{id:w.id}));}catch{}}renderWorkspaces();}metadata();setInterval(metadata,7000);await showReleaseHighlights();}catch(e){error(e);}

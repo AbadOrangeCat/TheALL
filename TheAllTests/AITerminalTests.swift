@@ -145,6 +145,22 @@ final class AITerminalTests: XCTestCase {
         XCTAssertEqual(bearer.environment["ANTHROPIC_API_KEY"], "")
     }
 
+    func testGeminiConnectionUsesItsOwnCredentialsCLIAndModelCatalog() throws {
+        let settings = try XCTUnwrap(AIConnectionPaste.parse("GEMINI_API_KEY=fixture-key GEMINI_MODEL=fixture-model"))
+        XCTAssertEqual(settings.provider, .gemini)
+        var connection = AIConnection(apiKey: "")
+        settings.apply(to: &connection, provider: .gemini)
+        let config = try AILaunchConfiguration.make(provider: .gemini, connection: connection, executable: "/fixture/gemini")
+        XCTAssertEqual(config.environment["GEMINI_API_KEY"], "fixture-key")
+        XCTAssertEqual(config.environment["GOOGLE_GEMINI_BASE_URL"], "https://generativelanguage.googleapis.com")
+        XCTAssertFalse(config.command.contains("fixture-key"))
+        XCTAssertTrue(config.chatConfiguration(for: .gemini).arguments.contains("--acp"))
+        let request = try AIModelCatalog.request(provider: .gemini, connection: connection, after: "next page")
+        XCTAssertEqual(request.url?.path, "/v1beta/models")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), "fixture-key")
+        XCTAssertEqual(URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems?.last?.value, "next page")
+    }
+
     func testShellQuotingPassesModelAsSingleLiteralArgument() throws {
         let model = "model'with spaces;$HOME`whoami`$(printf hacked)"
         let configuration = try AILaunchConfiguration.make(provider: .claude,
@@ -224,6 +240,13 @@ final class AITerminalTests: XCTestCase {
             let helper = try XCTUnwrap(FileManager.default.enumerator(at: installation, includingPropertiesForKeys: nil)?
                 .allObjects.compactMap { $0 as? URL }.first { $0.lastPathComponent == "TheAllCredentialHelper" })
             let original = try Data(contentsOf: helper)
+            let geminiConnection = AIConnection(apiKey: "gemini-fixture")
+            try store().save(geminiConnection, for: .gemini)
+            XCTAssertEqual(try store().load(for: .gemini), geminiConnection)
+            XCTAssertEqual(try store().load(for: .claude), connection)
+            XCTAssertEqual(try Data(contentsOf: helper), original)
+            try store().delete(for: .gemini)
+            XCTAssertNil(try store().load(for: .gemini))
             legacy.values.removeAll()
             // Every call launches a new helper process, using the same installed executable.
             XCTAssertEqual(try store().load(for: .claude), connection)

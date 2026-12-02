@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 struct ContentView: View {
+    private let releaseHighlights: ReleaseHighlights
     @State private var store = TheAllRuntime.shared.workspaces
     @State private var statusStore = TheAllRuntime.shared.statuses
     @State private var pwdStore = TheAllRuntime.shared.directories
@@ -26,7 +27,8 @@ struct ContentView: View {
     @Environment(LanguageStore.self) private var languageStore
     @Environment(\.locale) private var locale
 
-    init() {
+    init(releaseHighlights: ReleaseHighlights) {
+        self.releaseHighlights = releaseHighlights
         let settings = SettingsConfigStore()
         self._settingsStore = State(initialValue: settings)
         self._quickActionsStore = State(initialValue: QuickActionsStore(settings: settings))
@@ -81,6 +83,17 @@ struct ContentView: View {
     private func markVisibleTerminalsReadIfViewing() {
         guard !showSettings, NSApp.isActive, hostWindow?.isKeyWindow == true else { return }
         statusStore.markRead(terminalIds: visibleTerminalIds)
+    }
+
+    private func presentReleaseHighlights(in window: NSWindow?) {
+        guard let window, NSApp.isActive, window.isVisible, window.isKeyWindow, window.attachedSheet == nil,
+              let copy = releaseHighlights.take(language: languageStore.locale.identifier) else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "\(copy.title) · \(releaseHighlights.version)"
+        alert.informativeText = copy.bullets.map { "• " + $0 }.joined(separator: "\n")
+        alert.addButton(withTitle: copy.dismiss)
+        alert.beginSheetModal(for: window)
     }
 
     var body: some View {
@@ -247,6 +260,7 @@ struct ContentView: View {
             // 用 styleMask 同步把 isFullScreen 拉回错误值。
             if isFirstCapture {
                 isFullScreen = window.styleMask.contains(.fullScreen)
+                presentReleaseHighlights(in: window)
             }
             // 红绿灯横排，竖直中心对齐顶部控件那排、左沿与上沿等距（macOS 全屏进出会复位，故每次 configure 重应用）。
             alignTrafficLights(in: window)
@@ -341,9 +355,11 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
             guard (note.object as? NSWindow) === hostWindow else { return }
             markVisibleTerminalsReadIfViewing()
+            presentReleaseHighlights(in: hostWindow)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             markVisibleTerminalsReadIfViewing()
+            presentReleaseHighlights(in: hostWindow)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
             // 只处理本视图宿主窗口的通知：NSWindow 全屏通知是 per-window 的，
@@ -449,15 +465,12 @@ struct ContentView: View {
         }
     }
 
-    /// 顶部"+"按钮：触发 SidebarView 监听的 theAllBeginCreateWorkspace 通知，
-    /// 由 sidebar 内部计算默认名称并继承当前 pwd。仅在 sidebar 展开时显示——
-    /// 收起时 SidebarView 不在视图树里，没人响应该通知。
     private var addWorkspaceButton: some View {
         IconButton(
             theme: themeManager.theme,
             help: String(localized: L10n.Sidebar.newWorkspace.withLocale(locale))
         ) {
-            NotificationCenter.default.post(name: .theAllBeginCreateWorkspace, object: nil)
+            store.createWorkspace(inheritingDirectoryFrom: pwdStore)
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 13, weight: .regular))
@@ -514,7 +527,6 @@ struct ContentView: View {
 // MARK: - Notification names
 
 extension Notification.Name {
-    static let theAllBeginCreateWorkspace = Notification.Name("theall.beginCreateWorkspace")
     static let theAllNewTab               = Notification.Name("theall.newTab")
     static let theAllClosePane            = Notification.Name("theall.closePane")
     static let theAllSplitVertical        = Notification.Name("theall.splitVertical")

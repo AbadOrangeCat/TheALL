@@ -989,3 +989,5 @@ dialog>p {
 .map-beacon { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--accent); }
 #lot-map-scene { margin:0 5px 5px; }
 @media (max-width:480px) { .activity-map[open] { width:min(72%, 270px); } }
+
+#chat-provider { width:auto; max-width:120px; min-width:0; flex:0 1 auto; }

@@ -66,12 +66,14 @@ struct PersistentAICredentialStore: AICredentialStore {
         return try operation()
     }
 
-    private func installedHelper() throws -> URL {
+    private func installedHelper(for provider: String) throws -> URL {
         let identity = try AICredentialHelperIdentity.current()
         let manager = FileManager.default
         let root = installationRoot ?? manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(identity.identifier).appendingPathComponent("CredentialHelper")
-        let folder = root.appendingPathComponent(identity.certificateHash).appendingPathComponent("v1")
+        // Keep the original executable (and its Keychain ACL) for older providers.
+        // Existing v1 helpers reject Gemini requests before touching the Keychain.
+        let folder = root.appendingPathComponent(identity.certificateHash).appendingPathComponent(provider == "gemini" ? "v2" : "v1")
         let target = folder.appendingPathComponent("TheAllCredentialHelper")
         if manager.fileExists(atPath: target.path) {
             try identity.validateHelper(at: target)
@@ -98,7 +100,7 @@ struct PersistentAICredentialStore: AICredentialStore {
             let encoded = try JSONEncoder().encode(request)
             guard encoded.count <= 1_048_576 else { throw AIConnectionError.credentialHelperUnavailable }
             let process = Process()
-            process.executableURL = try installedHelper()
+            process.executableURL = try installedHelper(for: request.provider)
             process.environment = [:]
             let input = Pipe(), output = Pipe()
             process.standardInput = input
